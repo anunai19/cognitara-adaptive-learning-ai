@@ -68,17 +68,36 @@ function showToast(message, type = "success") {
     showToast.timer = setTimeout(() => { toastBox.className = "toast"; }, 3500);
 }
 
+/* ---------- CSRF (proportionate, vanilla-JS compatible) ---------- */
+let csrfToken = null;
+
+async function ensureCsrfToken() {
+    try {
+        const response = await fetch("/api/csrf-token", { headers: { "Accept": "application/json" } });
+        const data = await response.json();
+        if (data && data.csrf_token) csrfToken = data.csrf_token;
+    } catch (error) { /* CSRF token will be retried on next state-changing call */ }
+    return csrfToken;
+}
+
 async function api(url, options = {}) {
+    const method = (options.method || "GET").toUpperCase();
+    const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+    // Attach CSRF token to all state-changing requests.
+    if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+        if (!csrfToken) await ensureCsrfToken();
+        if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
+    }
     let response;
     try {
-        response = await fetch(url, Object.assign({
-            headers: { "Content-Type": "application/json" }
-        }, options));
+        response = await fetch(url, Object.assign({}, options, { headers }));
     } catch (error) {
         throw new Error("Cannot reach the server. Make sure Flask is running.");
     }
     let data = {};
     try { data = await response.json(); } catch (error) { data = {}; }
+    // Server rotates CSRF token on identity change; keep it fresh.
+    if (data && data.csrf_token) csrfToken = data.csrf_token;
     if (!response.ok) throw new Error(data.error || "Request failed (" + response.status + ").");
     return data;
 }

@@ -806,5 +806,362 @@ class TestFrontendIntegration(CognitaraTestCase):
             self.assertIn(b"submitStage", js.data)
 
 
+
+# ===========================================================================
+# Phase 1: security & session-isolation tests (appended; existing tests intact)
+# ===========================================================================
+import app as _app_module  # noqa: E402
+import db as _db  # noqa: E402
+
+
+def _seed_other_student(name="Bob", student_answers=None):
+    """Insert data for another student directly into the (temp) DB."""
+    _db.save_attempt(
+        name, "diagnostic", 8, 8, [],
+        {c: {"correct": 2, "total": 2} for c in
+         list(engine.topic_concepts("recursion").keys())[:4]},
+        [], "recursion", None,
+    )
+
+
+class TestPhase1Security(CognitaraTestCase):
+    # ---- requirement C: student A cannot access/modify student B ----------
+    def test_student_a_cannot_read_student_b_data(self):
+        # Onboard Alice in this session.
+        self.client.post("/api/student", json={"student": "Alice"})
+        # Another student, Bob, has data in the DB.
+        _seed_other_student("Bob")
+        bob_before = len(_db.fetch_attempts("Bob"))
+
+        # Alice tries to read Bob by changing the request identifier.
+        for path in (
+            "/api/progress?student=Bob&topic=recursion",
+            "/api/history?student=Bob&topic=recursion",
+            "/api/analysis?student=Bob&topic=recursion",
+            "/api/topics?student=Bob",
+        ):
+            resp = self.client.get(path)
+            self.assertEqual(resp.status_code, 200, path)
+            body = resp.get_json()
+            # Session wins; cannot read Bob's data by changing the name.
+            self.assertNotEqual(body.get("student"), "Bob", path)
+            if path.startswith("/api/progress"):
+                self.assertEqual(body["student"], "Alice", path)
+                self.assertEqual(body["attempts"], [], path)
+            if path.startswith("/api/history"):
+                self.assertEqual(body["student"], "Alice", path)
+                self.assertEqual(body["question_results"], [], path)
+
+        # Bob's data untouched.
+        self.assertEqual(len(_db.fetch_attempts("Bob")), bob_before)
+
+    def test_student_a_cannot_modify_student_b_data(self):
+        self.client.post("/api/student", json={"student": "Alice"})
+        _seed_other_student("Bob")
+        bob_before = len(_db.fetch_attempts("Bob"))
+        alice_before = len(_db.fetch_attempts("Alice"))
+
+        # Alice submits but tries to write to Bob by setting body student=Bob.
+        answers = [{"id": q["id"], "answer": q["answer"]}
+                   for q in engine.question_bank("diagnostic", "recursion")]
+        resp = self.client.post("/api/submit", json={
+            "student": "Bob", "stage": "diagnostic", "topic": "recursion", "answers": answers,
+        })
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        # Written to Alice (session), NOT Bob.
+        self.assertEqual(resp.get_json()["student"], "Alice")
+        self.assertEqual(len(_db.fetch_attempts("Bob")), bob_before)
+        self.assertEqual(len(_db.fetch_attempts("Alice")), alice_before + 1)
+
+    def test_session_identity_enforced_across_endpoints(self):
+        self.client.post("/api/student", json={"student": "Alice"})
+        _seed_other_student("Bob")
+        # /api/student GET reflects session, not request.
+        self.assertEqual(self.client.get("/api/student").get_json()["student"], "Alice")
+        # /api/student POST cannot rename session to read Bob... it sets THIS
+        # session only; verify session is the identity for /api/check scope.
+        self.assertEqual(self.client.get("/api/student?student=Bob").get_json()["student"], "Alice")
+
+    # ---- requirement D: practice assignment validation --------------------
+    def test_arbitrary_practice_assignment_rejected(self):
+        self.client.post("/api/student", json={"student": "Alice"})
+        answers = [{"id": "p1", "answer": "A"}]
+        resp = self.client.post("/api/submit", json={
+            "stage": "practice", "topic": "recursion", "answers": answers,
+        })
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("start adaptive practice", resp.get_json()["error"].lower())
+
+    def test_arbitrary_question_not_in_assignment_rejected(self):
+        self.client.post("/api/student", json={"student": "Alice"})
+        self.seed_diagnostic(student="Alice")
+        practice = self.client.get("/api/quiz?stage=practice&topic=recursion").get_json()
+        assigned = [q["id"] for q in practice["questions"]]
+        # arbitrary / unknown id
+        bad = [{"id": "p999", "answer": "A"} for _ in assigned]
+        resp = self.client.post("/api/submit", json={
+            "stage": "practice", "topic": "recursion", "answers": bad,
+        })
+        self.assertEqual(resp.status_code, 400)
+        # /api/check arbitrary id
+        chk = self.client.post("/api/check", json={
+            "stage": "practice", "topic": "recursion", "id": "p999", "answer": "A",
+        })
+        self.assertEqual(chk.status_code, 400)
+
+    def test_session_only_assignment_not_trusted_when_db_authoritative(self):
+        self.client.post("/api/student", json={"student": "Alice"})
+        self.seed_diagnostic(student="Alice")
+        # Clear DB assignments for Alice but keep session-only assignment.
+        _db_db_path = _db.DB_PATH
+        conn = __import__("sqlite3").connect(_db_db_path)
+        conn.execute("DELETE FROM practice_assignments WHERE student='Alice'")
+        conn.commit()
+        conn.close()
+        # /api/check for identified student requires DB assignment; session not trusted.
+        chk = self.client.post("/api/check", json={
+            "stage": "practice", "topic": "recursion", "id": "p1", "answer": "A",
+        })
+        self.assertEqual(chk.status_code, 400)
+        # /api/submit practice requires DB assignment.
+        sub = self.client.post("/api/submit", json={
+            "stage": "practice", "topic": "recursion",
+            "answers": [{"id": "p1", "answer": "A"}],
+        })
+        self.assertEqual(sub.status_code, 400)
+
+    def test_valid_practice_workflow_and_immediate_feedback_preserved(self):
+        self.client.post("/api/student", json={"student": "Alice"})
+        self.seed_diagnostic(student="Alice")
+        practice = self.client.get("/api/quiz?stage=practice&topic=recursion").get_json()
+        self.assertTrue(practice["questions"])
+        q = practice["questions"][0]
+        # /api/check immediate feedback on an assigned question.
+        chk = self.client.post("/api/check", json={
+            "stage": "practice", "topic": "recursion", "id": q["id"], "answer": "A",
+        })
+        self.assertEqual(chk.status_code, 200)
+        body = chk.get_json()
+        self.assertIn("is_correct", body)
+        self.assertIn("correct_answer", body)   # immediate practice feedback preserved
+        self.assertIn("explanation", body)
+        self.assertNotIn("answer", q)            # diagnostic keys protected; practice has no key leak in quiz payload
+        # /api/submit valid assigned set.
+        answers = [{"id": x["id"], "answer": "A"} for x in practice["questions"]]
+        sub = self.client.post("/api/submit", json={
+            "stage": "practice", "topic": "recursion", "answers": answers,
+        })
+        self.assertEqual(sub.status_code, 200, sub.get_json())
+
+    def test_diagnostic_answer_keys_protected(self):
+        for topic in engine.TOPICS:
+            data = self.client.get("/api/quiz?stage=diagnostic&topic=" + topic).get_json()
+            for question in data["questions"]:
+                self.assertNotIn("answer", question)
+                self.assertNotIn("correct_answer", question)
+
+    # ---- requirement E: CSRF protection -----------------------------------
+    def _enable_csrf(self):
+        _app_module.app.config["CSRF_ENABLED"] = True
+        _app_module.app.config["CSRF_FORCE_IN_TESTS"] = True
+
+    def _disable_csrf(self):
+        _app_module.app.config["CSRF_ENABLED"] = True
+        _app_module.app.config["CSRF_FORCE_IN_TESTS"] = False
+
+    def test_csrf_missing_token_rejected(self):
+        self._enable_csrf()
+        try:
+            with self.client.session_transaction() as s:
+                s["csrf_token"] = "TOKEN123"
+            resp = self.client.post("/api/student", json={"student": "Alice"})
+            self.assertEqual(resp.status_code, 403, resp.get_json())
+            self.assertIn("csrf", resp.get_json()["error"].lower())
+        finally:
+            self._disable_csrf()
+
+    def test_csrf_invalid_token_rejected(self):
+        self._enable_csrf()
+        try:
+            with self.client.session_transaction() as s:
+                s["csrf_token"] = "TOKEN123"
+            resp = self.client.post(
+                "/api/student", json={"student": "Alice"},
+                headers={"X-CSRF-Token": "WRONG"},
+            )
+            self.assertEqual(resp.status_code, 403, resp.get_json())
+        finally:
+            self._disable_csrf()
+
+    def test_csrf_valid_token_accepted(self):
+        self._enable_csrf()
+        try:
+            token = self.client.get("/api/csrf-token").get_json()["csrf_token"]
+            resp = self.client.post(
+                "/api/student", json={"student": "Alice"},
+                headers={"X-CSRF-Token": token},
+            )
+            self.assertEqual(resp.status_code, 200, resp.get_json())
+            self.assertTrue(resp.get_json()["saved"])
+        finally:
+            self._disable_csrf()
+
+    def test_csrf_protects_all_state_changing_routes(self):
+        self._enable_csrf()
+        try:
+            with self.client.session_transaction() as s:
+                s["csrf_token"] = "TOKEN123"
+            self.assertEqual(
+                self.client.post("/api/check", json={"stage": "practice"}).status_code, 403)
+            self.assertEqual(
+                self.client.post("/api/submit", json={}).status_code, 403)
+            self.assertEqual(
+                self.client.delete("/api/student").status_code, 403)
+        finally:
+            self._disable_csrf()
+
+    # ---- requirement A: production secret required; debug OFF default -----
+    def test_missing_production_secret_rejected(self):
+        saved_env = {k: os.environ.get(k) for k in ("COGNITARA_ENV", "COGNITARA_SECRET_KEY", "FLASK_ENV")}
+        try:
+            os.environ["COGNITARA_ENV"] = "production"
+            os.environ.pop("COGNITARA_SECRET_KEY", None)
+            os.environ.pop("FLASK_ENV", None)
+            with self.assertRaises(RuntimeError):
+                _app_module.enforce_secret_configuration()
+            # With a configured secret, no error.
+            os.environ["COGNITARA_SECRET_KEY"] = "x" * 40
+            _app_module.enforce_secret_configuration()  # should not raise
+        finally:
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_secret_value_never_in_startup_error(self):
+        saved_env = {k: os.environ.get(k) for k in ("COGNITARA_ENV", "COGNITARA_SECRET_KEY")}
+        try:
+            os.environ["COGNITARA_ENV"] = "production"
+            os.environ.pop("COGNITARA_SECRET_KEY", None)
+            try:
+                _app_module.enforce_secret_configuration()
+                self.fail("expected RuntimeError")
+            except RuntimeError as exc:
+                msg = str(exc).lower()
+                self.assertNotIn("x" * 40, msg)
+                self.assertNotIn("secret=", msg)
+        finally:
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_no_hardcoded_fallback_secret(self):
+        # The insecure hardcoded fallback must be gone from source.
+        with open(os.path.join(ROOT, "app.py"), encoding="utf-8") as handle:
+            src = handle.read()
+        self.assertNotIn("cognitara-dev-session-key", src)
+        self.assertNotIn('COGNITARA_SECRET_KEY", "', src)
+
+    def test_debug_mode_off_by_default(self):
+        saved = {k: os.environ.get(k) for k in ("COGNITARA_DEBUG", "COGNITARA_ENV", "FLASK_ENV")}
+        try:
+            os.environ.pop("COGNITARA_DEBUG", None)
+            os.environ.pop("COGNITARA_ENV", None)
+            os.environ.pop("FLASK_ENV", None)
+            self.assertFalse(_app_module._debug_requested())
+            # Explicit development flag enables it...
+            os.environ["COGNITARA_DEBUG"] = "1"
+            self.assertTrue(_app_module._debug_requested())
+            # ...but production can never accidentally enable the debugger.
+            os.environ["COGNITARA_ENV"] = "production"
+            self.assertFalse(_app_module._debug_requested())
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    # ---- requirement F: input validation & request limits -----------------
+    def test_malformed_json_rejected(self):
+        self.client.post("/api/student", json={"student": "Alice"})
+        resp = self.client.post("/api/submit", data="{not json", content_type="application/json")
+        self.assertEqual(resp.status_code, 400)
+        resp = self.client.post("/api/submit", data="[]", content_type="application/json")
+        self.assertEqual(resp.status_code, 400)
+        resp = self.client.post("/api/submit", data="", content_type="application/json")
+        self.assertEqual(resp.status_code, 400)
+
+    def test_wrong_types_rejected(self):
+        self.client.post("/api/student", json={"student": "Alice"})
+        resp = self.client.post("/api/submit", json={
+            "student": "Alice", "stage": "diagnostic", "answers": {"id": "d1"},
+        })
+        self.assertEqual(resp.status_code, 400)
+        resp = self.client.post("/api/submit", json={
+            "student": "Alice", "stage": 5, "answers": [],
+        })
+        self.assertEqual(resp.status_code, 400)
+
+    def test_unexpected_fields_rejected(self):
+        self.client.post("/api/student", json={"student": "Alice"})
+        resp = self.client.post("/api/submit", json={
+            "student": "Alice", "stage": "diagnostic", "answers": [], "evil": "x",
+        })
+        self.assertEqual(resp.status_code, 400)
+
+    def test_oversized_request_rejected(self):
+        big = "A" * (_app_module.MAX_CONTENT_LENGTH + 100)
+        resp = self.client.post("/api/submit", data=big, content_type="application/json")
+        self.assertEqual(resp.status_code, 413, resp.get_json())
+
+    def test_no_traceback_or_db_details_leaked(self):
+        resp = self.client.post("/api/submit", data="{bad", content_type="application/json")
+        body = resp.get_data(as_text=True).lower()
+        self.assertNotIn("traceback", body)
+        self.assertNotIn("sqlite", body)
+        self.assertNotIn(".db", body)
+
+    # ---- requirement G: SQLite busy timeout -------------------------------
+    def test_sqlite_busy_timeout_configured(self):
+        self.assertGreaterEqual(_db.BUSY_TIMEOUT_MS, 1)
+        conn = _db.get_db()
+        try:
+            value = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+            self.assertEqual(int(value), int(_db.BUSY_TIMEOUT_MS))
+            fk = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+            self.assertEqual(int(fk), 1)
+        finally:
+            conn.close()
+
+    def test_locked_database_handled_gracefully(self):
+        import sqlite3 as _sqlite3
+        self.assertTrue(_db._is_locked_error(_sqlite3.OperationalError("database is locked")))
+        self.assertTrue(_db._is_locked_error(_sqlite3.OperationalError("database table is locked")))
+        self.assertTrue(_db._is_locked_error(_sqlite3.OperationalError("SQLITE_BUSY")))
+        self.assertFalse(_db._is_locked_error(_sqlite3.OperationalError("no such table")))
+        self.assertTrue(issubclass(_db.DatabaseBusyError, RuntimeError))
+        # App maps DatabaseBusyError to a safe 503 via its registered handler.
+        with _app_module.app.test_request_context():
+            response, status = _app_module.database_busy(_db.DatabaseBusyError("database is locked"))
+            self.assertEqual(status, 503)
+            self.assertEqual(response.get_json()["error"], "Database is busy; please retry shortly.")
+            self.assertNotIn("locked", response.get_json()["error"].lower())
+
+    # ---- requirement H: six topics + workflows intact ---------------------
+    def test_six_topics_and_question_banks_intact(self):
+        self.assertEqual(len(engine.TOPICS), 6)
+        self.assertEqual(
+            sorted(engine.TOPICS.keys()),
+            ["arrays", "linked_lists", "queues", "recursion", "searching_sorting", "stacks"],
+        )
+        for key in engine.TOPICS:
+            info = engine.TOPICS[key]
+            self.assertEqual(len(info["diagnostic_questions"]), 8, key)
+            self.assertEqual(len(info["practice_questions"]), 8, key)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -19,15 +19,48 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("COGNITARA_DB", os.path.join(BASE_DIR, "cognitara.db"))
 DEFAULT_TOPIC = "recursion"
 
+# --- SQLite concurrency (Phase 1) -------------------------------------------
+# Reasonable busy timeout: wait for a lock instead of failing immediately.
+# Overridable via env without changing application code. No schema/data change.
+BUSY_TIMEOUT_MS = int(os.environ.get("COGNITARA_DB_BUSY_TIMEOUT_MS", "30000"))
+BUSY_TIMEOUT_SECONDS = max(0.0, BUSY_TIMEOUT_MS / 1000.0)
+
+# WAL mode evaluation (Phase 1): WAL would improve reader/writer concurrency,
+# BUT it permanently changes the on-disk database (journal_mode + -wal/-shm
+# sidecar files), which conflicts with this phase's absolute requirement that
+# the original cognitara.db is never modified and remains fully backward
+# compatible with the existing verified backup. It also cannot be validated
+# safely against the real student database here. DECISION: do NOT enable WAL.
+# Keep the existing rollback-journal ("delete") mode; rely on a busy timeout +
+# graceful locked handling instead. WAL can be enabled later, separately,
+# against a verified copy. No table is rebuilt; no record is altered.
+WAL_MODE_ENABLED = False
+
+
+class DatabaseBusyError(RuntimeError):
+    """Raised when SQLite cannot acquire a lock within the busy timeout."""
+
+
+def _is_locked_error(exc: sqlite3.OperationalError) -> bool:
+    message = str(exc).lower()
+    return "locked" in message or "busy" in message
+
 
 def timestamp():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
 def get_db():
-    connection = sqlite3.connect(DB_PATH)
+    # Per-request/per-use connection. Busy timeout avoids immediate
+    # "database is locked" failures under light concurrency. Read-only safe;
+    # this does not itself modify the database.
+    connection = sqlite3.connect(
+        DB_PATH,
+        timeout=BUSY_TIMEOUT_SECONDS,
+    )
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = %d" % int(BUSY_TIMEOUT_MS))
     return connection
 
 
@@ -37,6 +70,15 @@ def db_session():
     try:
         yield connection
         connection.commit()
+    except sqlite3.OperationalError as exc:
+        # Roll back, then surface lock/busy gracefully; nothing is left dirty.
+        try:
+            connection.rollback()
+        except Exception:
+            pass
+        if _is_locked_error(exc):
+            raise DatabaseBusyError("Database is busy.") from exc
+        raise
     except Exception:
         connection.rollback()
         raise

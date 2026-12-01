@@ -2,18 +2,106 @@
 
 The adaptive behaviour is rule-based and fully explainable. See engine.py for
 the rules and topic registry, and db.py for SQLite persistence.
+
+--------------------------------------------------------------------------------
+Phase 1 security & session-isolation notes
+--------------------------------------------------------------------------------
+A. Flask session secret
+   * The insecure hardcoded fallback secret has been removed.
+   * ``COGNITARA_SECRET_KEY`` is still honoured. A non-empty value is required
+     for non-development execution; a clear startup error is raised otherwise.
+   * For local development only, a *safe* configuration path is provided:
+       - development mode (``COGNITARA_ENV=development`` or ``COGNITARA_DEBUG=1``
+         or explicit test mode), AND no ``COGNITARA_SECRET_KEY`` ->
+       a randomly generated secret is created **once** and persisted to a
+       git-ignored local file (``.cognitara_dev_secret``); it is reused on later
+       starts so existing sessions are not silently invalidated. The value is
+       never printed or logged.
+   * A fresh secret is NEVER generated on every startup in non-development.
+   * Nothing ever prints or logs the actual secret value.
+
+B. Debug mode
+   * Debug mode is OFF by default.
+   * ``COGNITARA_DEBUG`` is preserved as the interface; debug is enabled ONLY
+     through explicit development configuration (``COGNITARA_DEBUG=1`` truthy)
+     AND not in production mode. Production can never accidentally enable the
+     Flask debugger. The insecure Werkzeug debugger PIN is never exposed.
+
+C. Student / session isolation
+   * Student identity is taken from the server-side Flask session.
+   * A request-supplied ``student`` name/identifier can NEVER override the
+     session identity and can NEVER select another student's data once a session
+     identity exists (session wins).
+   * A backward-compatible fallback uses a request-supplied name ONLY when there
+     is no session identity at all (documented prototype limitation; see
+     README "Phase 1 security"). ``/api/student`` POST remains the onboarding
+     entry that establishes session identity.
+   * Consistent identity handling across /api/student, /api/quiz, /api/check,
+     /api/submit, /api/progress, /api/analysis, /api/history (and /api/topics).
+   * No full authentication system is introduced (college prototype); remaining
+     limitations are documented in README.
+
+D. Practice assignment validation
+   * ``/api/check`` and ``/api/submit`` use consistent assignment validation.
+   * The database is authoritative; session-only assignment data is not trusted
+     for an identified student. Arbitrary/expired practice questions are
+     rejected. Valid existing practice workflows and immediate educational
+     feedback are preserved.
+
+E. CSRF protection
+   * Session-bound synchronous CSRF token; ``X-CSRF-Token`` header (or form /
+     JSON ``csrf_token`` field). State-changing routes require a valid token.
+   * Token is issued by ``GET /api/csrf-token`` and on session creation.
+   * Vanilla-JS compatible; no new dependency. ``CSRF_ENABLED`` config exists.
+   * Missing/invalid/expired tokens are rejected with a clear 403.
+
+F. Input validation & request limits
+   * JSON is parsed safely; malformed JSON, wrong types, unexpected oversized
+     inputs are rejected with consistent HTTP errors; no tracebacks/DB details
+     leak to clients. ``MAX_CONTENT_LENGTH`` caps request size.
+
+G. SQLite concurrency
+   * Connections use a busy timeout; lock/busy errors are handled gracefully
+     (HTTP 503). See db.py.
+
+H. Practice answer feedback
+   * Diagnostic answer keys stay protected (public_question strips them).
+   * Immediate practice feedback (incl. correct answer + explanation) is kept.
+   * Distinction between educational feedback and secure examination is
+     documented in README.
+--------------------------------------------------------------------------------
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
+import secrets
+import sys
 
 from flask import Flask, jsonify, render_template, request, session
+from werkzeug.exceptions import HTTPException
 
 import db
 import engine
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+CSRF_SESSION_KEY = "csrf_token"
+CSRF_HEADER = "X-CSRF-Token"
+CSRF_FIELD = "csrf_token"
+CSRF_SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
+
+# Limits (proportionate for a college prototype).
+MAX_CONTENT_LENGTH = int(os.environ.get("COGNITARA_MAX_CONTENT_LENGTH", str(1 * 1024 * 1024)))
+MAX_NAME_LENGTH = 200
+MAX_ANSWERS = 500
+
+DEV_SECRET_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cognitara_dev_secret")
 
 app = Flask(
     __name__,
@@ -21,7 +109,143 @@ app = Flask(
     static_folder="templates/static",
     static_url_path="/static",
 )
-app.secret_key = os.environ.get("COGNITARA_SECRET_KEY", "cognitara-dev-session-key")
+
+# ---------------------------------------------------------------------------
+# Environment / configuration helpers (never expose secret values)
+# ---------------------------------------------------------------------------
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on", "development", "dev")
+
+
+def _env(name: str, default: str = "") -> str:
+    return (os.environ.get(name) or default).strip()
+
+
+def _is_testing() -> bool:
+    return bool(app.testing) or _env_flag("COGNITARA_TESTING") or "unittest" in sys.modules
+
+
+def _is_production() -> bool:
+    env = _env("COGNITARA_ENV").lower() or _env("FLASK_ENV").lower()
+    if env in ("production", "prod"):
+        return True
+    if env in ("development", "dev", "test", "testing"):
+        return False
+    # No explicit environment. Treat debug+dev as development; otherwise production-safe.
+    return not _is_development()
+
+
+def _is_development() -> bool:
+    env = _env("COGNITARA_ENV").lower() or _env("FLASK_ENV").lower()
+    if env in ("production", "prod"):
+        return False
+    if env in ("development", "dev", "test", "testing"):
+        return True
+    if _is_testing():
+        return True
+    return _debug_requested()
+
+
+def _debug_requested() -> bool:
+    """Debug is OFF unless explicitly requested for development AND not production."""
+    if _env("COGNITARA_ENV").lower() in ("production", "prod"):
+        return False
+    if _env("FLASK_ENV").lower() in ("production", "prod"):
+        return False
+    # Explicit development flag required. Default OFF.
+    return _env_flag("COGNITARA_DEBUG", default=False)
+
+
+def _explicit_secret() -> str:
+    return _env("COGNITARA_SECRET_KEY")
+
+
+def _generated_dev_secret() -> str:
+    """Generate-once + persist a development secret; never logged.
+
+    Used ONLY in development when no explicit secret is configured. The file is
+    git-ignored. Not used for non-development execution.
+    """
+    # Test runs: ephemeral random key, never printed, never persisted.
+    if _is_testing():
+        return secrets.token_hex(32)
+    try:
+        if os.path.exists(DEV_SECRET_FILE):
+            with open(DEV_SECRET_FILE, "r", encoding="utf-8") as handle:
+                existing = handle.read().strip()
+            if existing:
+                return existing
+        value = secrets.token_hex(32)
+        with open(DEV_SECRET_FILE, "w", encoding="utf-8") as handle:
+            handle.write(value)
+        try:
+            os.chmod(DEV_SECRET_FILE, 0o600)
+        except OSError:
+            pass
+        # Note: deliberately does NOT print the secret value.
+        print("COGNITARA: created a local development session secret at "
+              + os.path.basename(DEV_SECRET_FILE)
+              + " (git-ignored, not printed). Set COGNITARA_SECRET_KEY for shared/production use.",
+              file=sys.stderr)
+        return value
+    except OSError:
+        # If we cannot persist, fall back to a process-lifetime random secret.
+        # (Only in development; never hardcoded; never printed.)
+        return secrets.token_hex(32)
+
+
+def _resolve_secret_key() -> str:
+    explicit = _explicit_secret()
+    if explicit:
+        return explicit
+    if _is_development():
+        return _generated_dev_secret()
+    # Non-development without an explicit secret: clear startup error.
+    raise RuntimeError(
+        "COGNITARA_SECRET_KEY is required for non-development execution. "
+        "Set a strong, randomly generated secret in the environment "
+        "(see README 'Phase 1 security'). Refusing to start with an insecure "
+        "or missing session secret. The secret value is never printed or logged."
+    )
+
+
+def enforce_secret_configuration() -> None:
+    """Clear startup error when non-development configuration is missing.
+
+    Safe to call at startup; never prints or logs the secret value.
+    """
+    if _is_development():
+        return
+    if not _explicit_secret():
+        raise RuntimeError(
+            "COGNITARA_SECRET_KEY is required for non-development execution. "
+            "Set a strong, randomly generated secret. Refusing to start. "
+            "(Secret value is never printed or logged.)"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Secret + session cookie configuration
+# ---------------------------------------------------------------------------
+
+app.secret_key = _resolve_secret_key()
+app.config.update(
+    MAX_CONTENT_LENGTH=MAX_CONTENT_LENGTH,
+    MAX_FORM_MEMORY_SIZE=MAX_CONTENT_LENGTH,
+    MAX_FORM_PARTS=1000,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=_is_production() and not _is_testing(),
+    CSRF_ENABLED=True,
+    CSRF_FORCE_IN_TESTS=False,
+    # Never silently start with debug in production.
+    DEBUG=_debug_requested(),
+    PROPAGATE_EXCEPTIONS=False,
+)
 
 DB_PATH = db.DB_PATH
 CATEGORY_NAMES = engine.CATEGORY_NAMES
@@ -35,9 +259,101 @@ initialize_database = db.initialize_database
 public_question = engine.public_question
 
 
+# ---------------------------------------------------------------------------
+# CSRF helpers
+# ---------------------------------------------------------------------------
+
+def _csrf_protection_enabled() -> bool:
+    if not app.config.get("CSRF_ENABLED", True):
+        return False
+    if app.testing:
+        return bool(app.config.get("CSRF_FORCE_IN_TESTS")) or False
+    if app.config.get("CSRF_FORCE_IN_TESTS"):
+        return True
+    if _is_testing():
+        return bool(app.config.get("CSRF_FORCE_IN_TESTS"))
+    return True
+
+
+def _csrf_token() -> str:
+    token = session.get(CSRF_SESSION_KEY)
+    if not token:
+        token = secrets.token_hex(32)
+        session[CSRF_SESSION_KEY] = token
+    return token
+
+
+def _request_csrf_token() -> str:
+    token = request.headers.get(CSRF_HEADER, "")
+    if token:
+        return token.strip()
+    if request.form and request.form.get(CSRF_FIELD):
+        return str(request.form.get(CSRF_FIELD)).strip()
+    # JSON body token (silent; never raises on malformed JSON here).
+    try:
+        data = request.get_json(silent=True)
+    except Exception:
+        data = None
+    if isinstance(data, dict) and data.get(CSRF_FIELD):
+        return str(data.get(CSRF_FIELD)).strip()
+    return ""
+
+
+def _csrf_valid() -> bool:
+    if request.method in CSRF_SAFE_METHODS:
+        return True
+    if not _csrf_protection_enabled():
+        return True
+    session_token = session.get(CSRF_SESSION_KEY, "")
+    provided = _request_csrf_token()
+    if not session_token or not provided:
+        return False
+    return hmac.compare_digest(str(session_token), str(provided))
+
+
+@app.before_request
+def _csrf_protect():
+    """Reject state-changing requests with missing/invalid CSRF tokens."""
+    if request.method in CSRF_SAFE_METHODS:
+        return None
+    if not _csrf_protection_enabled():
+        return None
+    if not _csrf_valid():
+        return jsonify({
+            "error": "CSRF token missing or invalid.",
+            "csrf": "Reload and retry with a valid X-CSRF-Token.",
+        }), 403
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Student identity (session-based; request values cannot override session)
+# ---------------------------------------------------------------------------
+
+def _requested_student() -> str:
+    """Request-supplied student name (backward compat), NOT trusted over session."""
+    value = None
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        try:
+            data = request.get_json(silent=True)
+        except Exception:
+            data = None
+        if isinstance(data, dict) and "student" in data:
+            value = data.get("student")
+    if value is None:
+        value = request.args.get("student", "")
+    return engine.normalise_student(value)
+
+
 def _current_student():
-    from_request = engine.normalise_student(request.args.get("student", ""))
-    return from_request or engine.normalise_student(session.get("student", ""))
+    """Session-based identity. Session always wins; cannot pick another student."""
+    session_student = engine.normalise_student(session.get("student", ""))
+    if session_student:
+        return session_student
+    # No session identity yet: backward-compatible fallback. This cannot read
+    # or modify a *different* session's student because identity is keyed to
+    # this browser session once established. See README limitations.
+    return _requested_student()
 
 
 def _resolve_topic(data=None):
@@ -91,13 +407,73 @@ def _store_session_assignment(topic, question_ids):
 
 
 def _allowed_practice_ids(student, topic):
+    """Database-backed assignment validation. DB is authoritative.
+
+    Session-only assignment data is NOT trusted for an identified student.
+    Question IDs are always validated against the server question bank.
+    """
+    if student:
+        assignment = db.fetch_latest_assignment(student, topic)
+        if assignment and assignment["question_ids"]:
+            return [str(qid) for qid in assignment["question_ids"]]
+        # Identified student with no DB assignment -> not allowed. Do not trust session.
+        return []
+    # Unauthenticated prototype session (no student named): session-only practice
+    # set. It cannot affect any other student. Question IDs are still validated
+    # against the server question bank downstream. (Documented limitation.)
     assignments = dict(session.get("practice_assignments") or {})
     ids = assignments.get(topic) or []
     if session.get("practice_topic") == topic and ids:
-        return ids
-    assignment = db.fetch_latest_assignment(student, topic) if student else None
-    return assignment["question_ids"] if assignment else []
+        return [str(qid) for qid in ids]
+    return []
 
+
+# ---------------------------------------------------------------------------
+# Input validation
+# ---------------------------------------------------------------------------
+
+def _json_body():
+    """Return a JSON object body or raise a 400-style ValidationError.
+
+    Rejects malformed JSON, non-object JSON, and oversized payloads safely.
+    Never leaks tracebacks or database details.
+    """
+    if not request.is_json:
+        raise engine.ValidationError("Content-Type must be application/json.")
+    try:
+        data = request.get_json(silent=False)
+    except HTTPException:
+        # e.g. RequestEntityTooLarge (413) from MAX_CONTENT_LENGTH; re-raise.
+        raise
+    except Exception:
+        raise engine.ValidationError("Malformed JSON body.")
+    if data is None:
+        raise engine.ValidationError("Malformed or empty JSON body.")
+    if not isinstance(data, dict):
+        raise engine.ValidationError("JSON body must be an object.")
+    return data
+
+
+def _check_unknown_fields(data, allowed):
+    unknown = [k for k in data.keys() if k not in allowed]
+    if unknown:
+        raise engine.ValidationError("Unexpected field(s): " + ", ".join(str(k)[:40] for k in unknown[:5]))
+
+
+def _clean_student(value):
+    if value is not None and not isinstance(value, str):
+        raise engine.ValidationError("Student name must be a string.")
+    name = engine.normalise_student(value or "")
+    if not name:
+        raise engine.ValidationError("Please enter your name.")
+    if len(name) > MAX_NAME_LENGTH:
+        raise engine.ValidationError("Student name is too long.")
+    return name
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
 
 @app.route("/")
 def home():
@@ -115,6 +491,12 @@ def health():
         "topics": len(engine.list_topics()),
         "message": "Backend connected",
     })
+
+
+@app.route("/api/csrf-token")
+def csrf_token():
+    """Issue the session CSRF token for the vanilla-JS frontend."""
+    return jsonify({"csrf_token": _csrf_token()})
 
 
 @app.route("/api/topics")
@@ -181,21 +563,29 @@ def concepts():
 
 @app.route("/api/student", methods=["GET", "POST", "DELETE"])
 def student_identity():
+    """Session-based student identity. Identity always comes from the session."""
     if request.method == "DELETE":
-        session.pop("student", None)
-        session.pop("practice_weak", None)
-        session.pop("practice_question_ids", None)
-        session.pop("practice_assignments", None)
-        session.pop("practice_topic", None)
-        return jsonify({"student": "", "cleared": True})
+        for key in ("student", "practice_weak", "practice_question_ids",
+                    "practice_assignments", "practice_topic"):
+            session.pop(key, None)
+        # Rotate CSRF token on identity change.
+        session[CSRF_SESSION_KEY] = secrets.token_hex(32)
+        return jsonify({"student": "", "cleared": True, "csrf_token": session[CSRF_SESSION_KEY]})
+
     if request.method == "POST":
-        data = request.get_json(silent=True) or {}
-        name = engine.normalise_student(data.get("student", ""))
-        if not name:
-            return jsonify({"error": "Please enter your name."}), 400
+        try:
+            data = _json_body()
+            _check_unknown_fields(data, {"student", CSRF_FIELD})
+            name = _clean_student(data.get("student", ""))
+        except engine.ValidationError as exc:
+            return jsonify({"error": str(exc)}), 400
+        # Onboarding establishes THIS session's identity. Session is authoritative.
         session["student"] = name
+        # Rotate CSRF token on identity change to prevent session fixation abuse.
+        session[CSRF_SESSION_KEY] = secrets.token_hex(32)
         db.upsert_student(name)
-        return jsonify({"student": name, "saved": True})
+        return jsonify({"student": name, "saved": True, "csrf_token": session[CSRF_SESSION_KEY]})
+
     return jsonify({"student": engine.normalise_student(session.get("student", ""))})
 
 
@@ -266,8 +656,13 @@ def get_quiz():
 
 @app.route("/api/check", methods=["POST"])
 def check_answer():
-    """Give feedback for the current practice set only."""
-    data = request.get_json(silent=True) or {}
+    """Give feedback for the current, DB-validated practice set only."""
+    try:
+        data = _json_body()
+        _check_unknown_fields(data, {"stage", "topic", "id", "answer", CSRF_FIELD})
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+
     stage = str(data.get("stage", "")).strip().lower()
     if stage != "practice":
         return jsonify({"error": "Immediate feedback is available for adaptive practice only."}), 400
@@ -275,6 +670,12 @@ def check_answer():
         topic = _resolve_topic(data)
     except engine.ValidationError as exc:
         return jsonify({"error": str(exc)}), 400
+
+    # Answer/id types validated by engine; reject non-strings early.
+    if "id" in data and not isinstance(data.get("id"), str):
+        return jsonify({"error": "Question id must be a string."}), 400
+    if "answer" in data and not isinstance(data.get("answer"), str):
+        return jsonify({"error": "Answer must be a string."}), 400
 
     student = _current_student()
     allowed = {str(qid) for qid in _allowed_practice_ids(student, topic)}
@@ -294,28 +695,50 @@ def check_answer():
 
 @app.route("/api/submit", methods=["POST"])
 def submit_quiz():
-    data = request.get_json(silent=True) or {}
-    student = engine.normalise_student(data.get("student", "")) or engine.normalise_student(session.get("student", ""))
+    try:
+        data = _json_body()
+        _check_unknown_fields(data, {"student", "stage", "topic", "answers", CSRF_FIELD})
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    # --- session-based identity; request cannot pick another student ---
+    session_student = engine.normalise_student(session.get("student", ""))
+    try:
+        requested_student = _clean_student(data.get("student", "")) if not session_student else ""
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    if session_student:
+        student = session_student  # session wins; cannot modify another student
+    else:
+        student = requested_student
     if not student:
         return jsonify({"error": "Please enter your name."}), 400
 
     stage = data.get("stage", "")
-    if stage not in ("diagnostic", "practice"):
+    if not isinstance(stage, str) or stage not in ("diagnostic", "practice"):
         return jsonify({"error": "Invalid assessment stage."}), 400
     try:
         topic = _resolve_topic(data)
     except engine.ValidationError as exc:
         return jsonify({"error": str(exc)}), 400
+
+    answers = data.get("answers", [])
+    if not isinstance(answers, list):
+        return jsonify({"error": "Answers must be a list."}), 400
+    if len(answers) > MAX_ANSWERS:
+        return jsonify({"error": "Too many answers."}), 400
+
     session["student"] = student
     session["topic"] = topic
 
-    answers = data.get("answers", [])
     signature = _answer_signature(answers, topic, stage)
     if db.recent_duplicate(student, topic, stage, signature):
         return jsonify({"error": "This exact answer set was already submitted recently."}), 409
 
     expected_ids = None
     if stage == "practice":
+        # Database-backed assignment validation; session-only data not trusted.
         assignment = db.fetch_latest_assignment(student, topic)
         if not assignment or not assignment["question_ids"]:
             return jsonify({"error": "Start adaptive practice for this topic first so questions can be assigned."}), 400
@@ -496,6 +919,15 @@ def analysis():
     })
 
 
+# ---------------------------------------------------------------------------
+# Consistent, safe error handling (no tracebacks / DB details to clients)
+# ---------------------------------------------------------------------------
+
+@app.errorhandler(400)
+def bad_request(error):
+    return jsonify({"error": "Bad request."}), 400
+
+
 @app.errorhandler(404)
 def not_found(error):
     return jsonify({"error": "Endpoint not found."}), 404
@@ -506,14 +938,40 @@ def method_not_allowed(error):
     return jsonify({"error": "Method not allowed."}), 405
 
 
+@app.errorhandler(413)
+def request_too_large(error):
+    return jsonify({"error": "Request body too large."}), 413
+
+
+@app.errorhandler(415)
+def unsupported_media_type(error):
+    return jsonify({"error": "Unsupported media type; use application/json."}), 415
+
+
+@app.errorhandler(db.DatabaseBusyError)
+def database_busy(error):
+    return jsonify({"error": "Database is busy; please retry shortly."}), 503
+
+
 @app.errorhandler(500)
 def server_error(error):
     return jsonify({"error": "Internal server error."}), 500
 
 
+@app.errorhandler(Exception)
+def unhandled(error):
+    # Never leak tracebacks, database details, secrets, or internals to clients.
+    if app.config.get("PROPAGATE_EXCEPTIONS") and app.testing:
+        raise
+    return jsonify({"error": "Internal server error."}), 500
+
+
 db.initialize_database()
 
+
 if __name__ == "__main__":
+    # Clear startup error for non-development when secret is missing.
+    enforce_secret_configuration()
     port = int(os.environ.get("COGNITARA_PORT", "5000"))
-    debug = os.environ.get("COGNITARA_DEBUG", "1") == "1"
+    debug = _debug_requested()  # OFF by default; explicit dev only; never in production.
     app.run(debug=debug, host="127.0.0.1", port=port)

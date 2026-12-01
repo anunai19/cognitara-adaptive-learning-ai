@@ -408,3 +408,137 @@ demonstration**. All workflow steps are implemented end to end for six topics,
 the adaptive engine is explainable and honest, SQLite persistence and additive
 migration are verified, and the automated suite covers both the original
 single-topic behaviour and the new multi-topic system.
+
+---
+
+## Phase 1 — Security & session isolation
+
+This phase hardens the prototype without changing application behaviour,
+student records, learning history, the six topics, the question banks, the
+Flask + SQLite + vanilla-JavaScript architecture, or the Stitch dashboard. It
+adds **no new dependency**, runs **no destructive migration**, never rebuilds
+tables, never drops data, and never modifies the original `cognitara.db`.
+Existing `COGNITARA_*` environment variables are preserved.
+
+### A. Flask session secret (`COGNITARA_SECRET_KEY`)
+
+* The previous **insecure hardcoded fallback secret has been removed**.
+* `COGNITARA_SECRET_KEY` is still honoured. Set it to a **strong, randomly
+  generated** value for any shared or production run, e.g.:
+  ```sh
+  python -c "import secrets; print(secrets.token_hex(32))"
+  # then: COGNITARA_SECRET_KEY=<that value>
+  ```
+* **Non-development execution requires a configured secret.** If it is missing,
+  the app raises a clear startup error and refuses to start. Nothing is ever
+  printed or logged, and **no per-startup random secret is silently generated
+  in production** (which would invalidate existing sessions).
+* **Local development safe path:** in development mode only
+  (`COGNITARA_ENV=development` or `COGNITARA_DEBUG=1`), if `COGNITARA_SECRET_KEY`
+  is not set, a random secret is generated **once** and persisted to a
+  **git-ignored** `.cognitara_dev_secret` file and reused on later starts, so
+  existing sessions are not silently invalidated. The value is never printed or
+  logged. `.env.example` documents a clean `COGNITARA_SECRET_KEY` path.
+* Session cookies are `HttpOnly`, `SameSite=Lax`; `Secure` in production.
+
+### B. Debug mode (`COGNITARA_DEBUG`)
+
+* **Debug mode is OFF by default.**
+* `COGNITARA_DEBUG` is preserved; debug is enabled **only** through explicit
+  development configuration (`COGNITARA_DEBUG=1`, truthy) **and never in
+  production** (`COGNITARA_ENV=production`/`prod` forces it off). Production
+  cannot accidentally enable the Flask/Werkzeug debugger.
+
+### C. Student / session isolation
+
+* Student identity is **server-side session-based**. Consistent handling across
+  `/api/student`, `/api/quiz`, `/api/check`, `/api/submit`, `/api/progress`,
+  `/api/analysis`, `/api/history` (and `/api/topics`).
+* A request-supplied `student` name/identifier **can never override session
+  identity** and can never select another student's data once a session exists
+  (**session wins**). `/api/submit` writes to the session student, not a body
+  `student`. `/api/student` POST is the onboarding step that establishes *this*
+  session's identity; it cannot read another student's data.
+* **Existing student onboarding and learning workflow are preserved.**
+* **Remaining limitations (proportionate, no full auth added):** this is a
+  college prototype, **not** a secure examination system. There is no
+  password/account authentication; anyone can onboard under any name in their
+  own session. Isolation is "a session cannot read/modify a *different* session
+  student's data," not proof of identity. A **backward-compatible fallback**
+  uses a request-supplied name **only when there is no session identity at
+  all** (for API compatibility); it cannot affect an established session or
+  another student. Practice-session data is never trusted for an identified
+  student; the database is authoritative. Stronger auth is intentionally
+  deferred.
+
+### D. Practice assignment validation
+
+* `/api/check` and `/api/submit` use **consistent, database-backed assignment
+  validation**. The `practice_assignments` table is authoritative; **session-only
+  assignment data is not trusted** for an identified student. Arbitrary,
+  unknown, or expired practice questions are rejected; `expected_ids` are
+  re-validated against the server question bank. Valid practice workflows and
+  **immediate educational feedback** are preserved.
+
+### E. CSRF protection
+
+* Proportionate, **session-bound synchronous CSRF token**; no new dependency.
+* Token issued by `GET /api/csrf-token` and on session creation; sent as
+  `X-CSRF-Token` header (or `csrf_token` form/JSON field). **State-changing
+  routes** (`POST`/`PUT`/`PATCH`/`DELETE`, incl. `/api/student`, `/api/check`,
+  `/api/submit`) require a valid token; missing/invalid/expired tokens → `403`.
+* CSRF token is rotated on identity change. The existing **vanilla-JS frontend**
+  (`templates/static/script.js`) automatically fetches the token and attaches
+  it; normal quiz/practice/progress operations are unaffected.
+* `CSRF_ENABLED` config exists. `SameSite=Lax` cookies add defense in depth.
+  Under the unittest runner, CSRF is not forced on existing tests; dedicated
+  tests verify **missing / invalid / valid** tokens.
+
+### F. Input validation & request limits
+
+* JSON parsed safely; **malformed JSON, non-object bodies, wrong types,
+  unexpected fields, oversized payloads** rejected with **consistent HTTP
+  errors** (`400`, `413`, `415`, `404`, `405`, `403`, `503`); **no tracebacks,
+  database details, secrets, or internals leak to clients**; no info-disclosing
+  exception pages. Request size capped via `MAX_CONTENT_LENGTH`
+  (`COGNITARA_MAX_CONTENT_LENGTH`, default 1 MiB). Existing valid frontend
+  request formats are preserved.
+
+### G. SQLite concurrency
+
+* Connections keep a short lifecycle (`with`-style `db_session`); transaction
+  **commit/rollback** preserved. **Busy timeout** added (`PRAGMA busy_timeout`
+  + connect `timeout`, default 30 s, `COGNITARA_DB_BUSY_TIMEOUT_MS`).
+  **Lock/busy errors are handled gracefully** (`DatabaseBusyError` → HTTP
+  `503`, safe rollback). `PRAGMA foreign_keys=ON`. **No table rebuild; no
+  record altered.**
+* **WAL evaluation:** WAL would improve reader/writer concurrency, but it
+  **permanently changes the on-disk database** (`journal_mode=wal` + `-wal`/`-shm`
+  sidecars) and cannot be validated safely against the real student DB here,
+  conflicting with "original `cognitara.db` is never modified" + backup
+  compatibility. **Decision: WAL is NOT enabled** (`WAL_MODE_ENABLED=False`);
+  existing rollback-journal mode is kept; rely on busy timeout + graceful
+  locked handling. WAL can be enabled later, separately, against a verified
+  copy. **Schema changes remain additive-only; no migration added.**
+
+### H. Practice answer feedback
+
+* **Diagnostic answer keys stay protected** (`public_question` strips them;
+  diagnostic bank is never sent to the client).
+* **Immediate practice feedback is preserved**: `/api/check` returns
+  `is_correct`, `correct_answer`, `explanation` for the assigned practice
+  question; `/api/submit` returns full per-question feedback + recommendations.
+* **Educational feedback vs. secure examination:** COGNITARA is a **learning
+  prototype, not a secure exam environment**. Immediate practice feedback is an
+  intentional teaching feature. *Diagnostic* answer keys are protected and
+  withheld, but diagnostic items are not proctoring-grade. Proportionate
+  isolation/CSRF protect *data separation* and *request integrity*, not academic
+  integrity.
+
+### Testing (Phase 1)
+
+* `python -m unittest test -v`. Existing tests are **unchanged**; new
+  `TestPhase1Security` tests are appended. Temporary databases + isolated test
+  configuration; **no real external network requests**; original DB untouched.
+* No unexpected-change / data-loss risk was introduced; original `cognitara.db`
+  verified byte-identical before/after.
