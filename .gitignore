@@ -1,0 +1,153 @@
+# ============================================================
+# COGNITARA .gitignore  (Phase 0)
+# Excludes virtualenvs, caches, SQLite DBs + sidecars, backups,
+# secrets/env, generated artifacts, and OS noise.
+# ============================================================
+
+# --- Python virtual environments ---
+.venv/
+venv/
+env/
+ENV/
+.virtualenvs/
+__pypackages__/
+
+# --- Python bytecode / caches ---
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*$py.class
+*.egg-info/
+*.egg
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pyre/
+.pytype/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+.cache/
+*.cache
+
+# --- Build / packaging artifacts ---
+build/
+dist/
+*.spec
+*.whl
+*.sdist
+*.tar.gz
+
+# --- SQLite databases (never track student data) ---
+*.db
+*.db3
+*.sqlite
+*.sqlite3
+*.sqlitedb
+cognitara.db
+# SQLite transient sidecars (WAL / SHM / journal / rollback)
+*-wal
+*-shm
+*-journal
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.wal
+*.shm
+
+# --- Backups (incl. app_backup and nested project backups) ---
+backup_*/
+backups/
+backup/
+*.bak
+*.backup
+*.orig
+*.rej
+*.old
+app_backup_*.py
+*.app_backup
+*.prev
+
+# --- Secrets / keys / environment files ---
+.env
+.env.*
+*.env
+!.env.example
+!.env.sample
+.env.local
+.env.production
+.env.development
+*.key
+*.pem
+*.p12
+*.pfx
+*.pkcs12
+*.crt
+*.cer
+*.der
+*.keystore
+*.jks
+*.asc
+*.gpg
+*.secret
+secrets/
+secret/
+secrets.json
+secret.json
+credentials
+credentials.*
+.aws/
+.azure/
+.gcp/
+.npmrc
+.pypirc
+.netrc
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+id_dsa
+id_ecdsa
+# Known secret env names (in case placed at root)
+COGNITARA_SECRET_KEY*
+*SECRET_KEY*
+*API_KEY*
+*TOKEN*
+
+# --- Generated / transient ---
+*.log
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+*.pid
+*.seed
+*.out
+.DS_Store
+
+# --- OS noise ---
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.Spotlight-V100
+.Trashes
+
+# --- Editor noise ---
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+*.iml
