@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="description" content="COGNITARA - a rule-based multi-topic adaptive learning intervention system.">
+    <title>COGNITARA | Adaptive Learning Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="bg-texture" aria-hidden="true"></div>
+<div class="app-shell">
+    <!-- Compatibility hooks preserved for existing tests/scripts -->
+    <nav class="side-nav compat-nav" id="sideNav" aria-hidden="true">
+        <button class="nav-item" data-screen="dashboard"></button>
+        <button class="nav-item" data-screen="assessment"></button>
+        <button class="nav-item" data-screen="learn"></button>
+        <button class="nav-item" data-screen="practice"></button>
+        <button class="nav-item" data-screen="progress"></button>
+        <button class="nav-item" data-screen="history"></button>
+    </nav>
+    <div class="compat-hidden">
+        <span id="screenTitle">Welcome</span>
+        <span id="topSubtitle">YOUR PERSONAL LEARNING SPACE</span>
+        <span id="topStudentName"></span>
+        <span id="currentTopicName">Recursion</span>
+        <div id="sideStudent"></div><span id="sideAvatar">S</span>
+        <button id="changeStudentButton" type="button">Change student</button>
+        <div id="topStudent"><span id="topStudentChip">S</span></div>
+    </div>
+
+    <header class="mobile-header">
+        <div class="header-left">
+            <div class="brand-mark"><span class="brand-c">C</span></div>
+            <div class="brand-text">
+                <div class="brand-row"><strong>COGNITARA</strong><span class="brand-badge">RULE-BASED</span></div>
+                <span class="brand-sub">Adaptive Learning Dashboard</span>
+            </div>
+        </div>
+        <div class="header-right">
+            <div class="streak-chip" id="streakChip" title="Saved attempts"><span class="streak-icon">↻</span><span id="streakValue">0</span></div>
+            <button class="icon-btn" id="profileButton" type="button" aria-label="Student profile"><span id="headerAvatar">S</span></button>
+        </div>
+    </header>
+
+    <main class="main">
+        <section class="screen active" id="screen-welcome">
+            <div class="welcome-wrap">
+                <div class="welcome-card stitch-card">
+                    <span class="chip chip-cyan"><span class="dot"></span>COGNITARA LEARNING SYSTEM</span>
+                    <h1 class="welcome-title">Your personal<br><span class="cyan">learning space.</span></h1>
+                    <p class="welcome-lead">Identify misconceptions across core computer-science topics, get explainable rule-based recommendations, and improve through adaptive practice.</p>
+                    <div class="entry-panel">
+                        <label class="field-label" for="entryName">STUDENT NAME</label>
+                        <div class="entry-row">
+                            <input id="entryName" type="text" maxlength="60" autocomplete="name" placeholder="Enter your name to begin">
+                            <button class="primary-button" id="beginButton" type="button">Enter workspace →</button>
+                        </div>
+                        <p class="entry-hint" id="entryHint">A new name creates a student record. An existing name restores saved progress.</p>
+                    </div>
+                </div>
+                <div class="stitch-card hero-card welcome-hero-card">
+                    <div class="hero-3d-wrap"><div id="cognitara-3d-hero" class="hero-3d"></div></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-dashboard">
+            <div class="status-chips">
+                <span class="chip chip-cyan"><span class="dot"></span>RULE-BASED ENGINE ACTIVE</span>
+                <span class="chip chip-muted" id="progressChip"><span>◔</span><span id="progressChipText">Current learning progress</span></span>
+            </div>
+
+            <div class="stitch-card hero-card">
+                <div class="hero-top">
+                    <div>
+                        <h2 class="hero-greeting" id="dashGreeting">Welcome back, Student</h2>
+                        <p class="hero-sub" id="dashMessage">Ready to elevate your mastery today?</p>
+                    </div>
+                </div>
+                <div class="hero-visual">
+                    <div id="cognitara-3d-hero-dash" class="hero-3d hero-3d-dash" aria-hidden="true"></div>
+                    <div class="hero-overlay-top">
+                        <div class="hero-topic-pill"><span class="dot"></span><span id="heroTopicLabel">Recursion</span></div>
+                        <div class="hero-gain-pill" id="heroGainPill">Start diagnostic</div>
+                    </div>
+                    <div class="hero-overlay-bottom">
+                        <div class="hero-next">
+                            <span class="hero-next-label">NEXT TARGET</span>
+                            <strong id="heroNextTarget">Complete diagnostic assessment</strong>
+                        </div>
+                        <button class="primary-button resume-btn" id="dashContinue" type="button">Resume Drill <span aria-hidden="true">→</span></button>
+                    </div>
+                </div>
+                <div class="hero-actions-row">
+                    <button class="ghost-button small-btn" id="dashStart" type="button">Start diagnostic</button>
+                    <span class="hero-meta" id="heroMeta">No attempts yet</span>
+                </div>
+            </div>
+
+            <section class="dash-section">
+                <div class="section-head-row"><div class="section-title"><span class="sec-icon cyan">▤</span><h3>Diagnostic Telemetry</h3></div><span class="sec-note" id="telemetryNote">Awaiting data</span></div>
+                <div class="telemetry-grid">
+                    <div class="metric-card stitch-card"><div class="metric-top"><span class="metric-label">MASTERY LEVEL</span><span class="metric-ring" id="masteryRing">—</span></div><div class="metric-value" id="dashScore">—</div><div class="metric-sub" id="masterySub">Most recent diagnostic</div></div>
+                    <div class="metric-card stitch-card"><div class="metric-top"><span class="metric-label">DIAGNOSTIC</span><span class="metric-tag" id="diagnosticTag">No data</span></div><div class="metric-value" id="diagnosticScore">—</div><div class="metric-sub" id="diagnosticSub">Complete a diagnostic</div></div>
+                    <div class="metric-card stitch-card"><div class="metric-top"><span class="metric-label">ATTENTION</span><span class="metric-dot-warn" id="attentionDot"></span></div><div class="metric-value" id="dashWeak">—</div><div class="metric-sub" id="attentionSub">Weak concepts below 70%</div></div>
+                    <div class="metric-card stitch-card"><div class="metric-top"><span class="metric-label">ACCURACY</span><span class="metric-icon">✓</span></div><div class="metric-value" id="dashAttempts">0</div><div class="metric-sub" id="accuracySub">Total saved attempts</div></div>
+                </div>
+                <div class="compat-hidden"><span id="dashPractice">0</span></div>
+            </section>
+
+            <section class="dash-section">
+                <div class="section-head-row"><div class="section-title"><span class="sec-icon violet">✦</span><h3>Personalized Recommendations</h3></div><span class="sec-note violet" id="recNote">Rule-based update</span></div>
+                <div id="recommendationArea" class="recommendation-area">
+                    <div class="stitch-card rec-card empty-rec"><p class="muted">Complete a diagnostic to generate rule-based recommendations.</p><button class="primary-button small-btn" data-action="start-diagnostic">Start diagnostic</button></div>
+                </div>
+                <div class="topic-chips" id="topicChips"></div>
+            </section>
+
+            <section class="dash-section">
+                <div class="section-head-row"><div class="section-title"><span class="sec-icon cyan">⌗</span><h3>Curriculum Topics</h3></div><span class="sec-note">6 Modules</span></div>
+                <div class="topic-grid" id="topicSelector"></div>
+            </section>
+
+            <section class="dash-section">
+                <div class="section-head-row"><div class="section-title"><span class="sec-icon">◷</span><h3>Recent Activity</h3></div><button class="link-btn" data-go="history" type="button">View All</button></div>
+                <div id="recentActivity" class="recent-activity"><div class="stitch-card empty-rec"><p class="muted">No saved attempts yet.</p></div></div>
+            </section>
+        </section>
+
+        <section class="screen" id="screen-assessment">
+            <div class="section-panel stitch-card">
+                <div class="section-head"><div><span class="eyebrow">DIAGNOSTIC ASSESSMENT</span><h3 id="diagnosticBadge">Assess your understanding</h3><p class="muted">Answer every question. Your score and concept mastery are calculated by the rule-based engine.</p></div><span class="pill">Diagnostic</span></div>
+                <div id="diagnosticArea"><p class="loading">Loading diagnostic...</p></div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-analysis">
+            <div class="section-panel stitch-card">
+                <div class="section-head"><div><span class="eyebrow">LEARNING ANALYSIS</span><h3>Diagnostic results and weak concepts</h3><p class="muted">Concepts below 70% accuracy are prioritized for recommendations and adaptive practice.</p></div></div>
+                <div id="analysisArea"><p class="loading">Complete a diagnostic to see your analysis.</p></div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-approach">
+            <div class="section-panel stitch-card">
+                <div class="section-head">
+                    <div><span class="eyebrow">CHOOSE YOUR LEARNING APPROACH</span><h3 id="approachBadge">How would you like to learn?</h3><p class="muted">Pick ONE approach. All three are personalised to your real diagnostic results; rule-based, no trained ML.</p></div>
+                    <button class="secondary-button small-btn" data-go="analysis" type="button">← Back to analysis</button>
+                </div>
+                <div id="approachArea" class="approach-area"><p class="loading">Loading learning approaches…</p></div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-learn">
+            <div class="section-panel stitch-card">
+                <div class="section-head"><div><span class="eyebrow">PERSONALIZED LEARNING PLAN</span><h3 id="learnBadge">Recommendations for your next step</h3><p class="muted">Rule-based recommendations generated from your diagnostic concept scores.</p></div></div>
+                <div id="learnArea"><p class="loading">Complete a diagnostic to generate your learning plan.</p></div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-practice">
+            <div class="section-panel stitch-card">
+                <div class="section-head"><div><span class="eyebrow">ADAPTIVE PRACTICE</span><h3 id="practiceBadge">Practice your weak areas</h3><p class="muted">Questions are selected based on your latest diagnostic weak concepts. Check answers for immediate feedback.</p></div><span class="pill">Adaptive</span></div>
+                <div id="practiceArea"><p class="loading">Loading practice...</p></div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-progress">
+            <div class="section-panel stitch-card">
+                <div class="section-head"><div><span class="eyebrow">PROGRESS ANALYTICS</span><h3>Your improvement over time</h3><p class="muted">Real attempt data from SQLite, scoped to the selected topic.</p></div><button class="secondary-button" id="refreshProgress" type="button">Refresh</button></div>
+                <div id="progressArea"><p class="loading">Loading progress...</p></div>
+            </div>
+        </section>
+
+        <section class="screen" id="screen-history">
+            <div class="section-panel stitch-card">
+                <div class="section-head"><div><span class="eyebrow">LEARNING HISTORY</span><h3>Attempt and question history</h3><p class="muted">Review previous diagnostics and adaptive practice sessions.</p></div>
+                    <div class="filter-group" id="historyFilter">
+                        <button class="filter-button active" data-filter="all" type="button">All</button>
+                        <button class="filter-button" data-filter="diagnostic" type="button">Diagnostic</button>
+                        <button class="filter-button" data-filter="practice" type="button">Practice</button>
+                    </div>
+                </div>
+                <div id="historyArea"><p class="loading">Loading your history...</p></div>
+            </div>
+        </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Primary">
+        <button class="bottom-nav-item active" data-screen="dashboard" type="button"><span class="bn-icon">▦</span><span>Dashboard</span></button>
+        <button class="bottom-nav-item" data-screen="learn" type="button"><span class="bn-icon">◫</span><span>Topics</span></button>
+        <button class="bottom-nav-item" data-screen="practice" type="button"><span class="bn-icon">✦</span><span>Adaptive</span></button>
+        <button class="bottom-nav-item" data-screen="progress" type="button"><span class="bn-icon">▤</span><span>Analytics</span></button>
+        <button class="bottom-nav-item" data-screen="history" type="button"><span class="bn-icon">◷</span><span>History</span></button>
+    </nav>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="{{ url_for('static', filename='stitch/three.min.js') }}"></script>
+<script src="{{ url_for('static', filename='stitch/hero.js') }}"></script>
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
