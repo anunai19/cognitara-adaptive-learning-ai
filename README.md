@@ -123,17 +123,28 @@ The backup created before this build is
 
 ## 7. Installation and execution (PowerShell)
 
-Open PowerShell in the project folder:
+Open PowerShell in the project folder and install the single runtime dependency:
 
 ```powershell
 cd "C:\Users\anuna\OneDrive\Documents\COGNITARA"
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+### Local development or demonstration
+
+Use development mode with debug explicitly disabled. This is the safe local and demonstration startup path:
+
+```powershell
+$env:COGNITARA_ENV = "development"
+$env:COGNITARA_DEBUG = "0"
 .\.venv\Scripts\python.exe app.py
 ```
 
 Then open **http://127.0.0.1:5000** in a browser.
 
-If port 5000 is already used by another local application, use another port:
+In development mode, if `COGNITARA_SECRET_KEY` is not set, the app generates a local session secret once and stores it in the git-ignored `.cognitara_dev_secret` file. The secret value is never printed. Debug mode is **off by default**; `COGNITARA_DEBUG=1` enables the reloader only for explicit local development and is always ignored in production.
+
+If port 5000 is already used by another local application, choose another port:
 
 ```powershell
 $env:COGNITARA_PORT = "5055"
@@ -142,18 +153,26 @@ $env:COGNITARA_PORT = "5055"
 
 Then open **http://127.0.0.1:5055**.
 
-Debug mode is on by default. To run without the reloader:
+### Production or shared deployment
+
+Production execution requires an explicit, strong session secret. Generate one securely:
 
 ```powershell
-$env:COGNITARA_DEBUG = "0"
-.\.venv\Scripts\python.exe app.py
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-For a production deployment, set a real secret and use a WSGI server:
+Set the production environment and secret without committing the value:
 
 ```powershell
-$env:COGNITARA_SECRET_KEY = "replace-with-a-random-secret"
+$env:COGNITARA_ENV = "production"
+$env:COGNITARA_SECRET_KEY = "<paste-the-generated-value>"
 ```
+
+Then start the application with a production WSGI server. The app refuses to start in non-development mode if `COGNITARA_SECRET_KEY` is missing. The `python app.py` command above is for local development only.
+
+### Configuration note
+
+`.env.example` is a documented template only. The application does **not** automatically load `.env`; set the variables in your PowerShell session or through your deployment platform's environment configuration. Never commit a real secret.
 
 ## 8. Testing
 

@@ -8,7 +8,8 @@ const SCREEN_META = {
     dashboard: ["Student Dashboard", "CHOOSE A TOPIC · BEGIN YOUR PATH"],
     assessment: ["Diagnostic Assessment", "STEP 02 · DISCOVER"],
     analysis: ["Learning Analysis", "STEP 03 · UNDERSTAND"],
-    learn: ["Learning Plan", "STEP 04 · INTERVENE"],
+    approach: ["Choose Your Learning Approach", "STEP 04 · CHOOSE"],
+    learn: ["Learning Plan", "STEP 05 · INTERVENE"],
     practice: ["Adaptive Practice", "STEP 05 · PRACTICE"],
     progress: ["Progress Analytics", "STEP 06 · EVALUATE"],
     history: ["Learning History", "STEP 07 · REMEMBER"]
@@ -28,7 +29,9 @@ const state = {
     conceptNames: {},
     progress: null,
     questionResults: [],
-    historyFilter: "all"
+    historyFilter: "all",
+    analysisRequest: 0,
+    progressRequest: 0
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -131,12 +134,33 @@ function showScreen(name) {
     if (sn) sn.classList.toggle("locked", !hasStudent);
     updateTopbar();
     syncHeroVisibility();
+    if (name === "approach") renderApproach();
     if (name === "learn") renderLearn();
-    if (name === "analysis") renderAnalysis(state.lastDiagnostic);
+    if (name === "analysis") showAnalysis();
     if (name === "progress") loadProgress();
     if (name === "history") loadHistory();
-    if (name === "analysis" && !state.lastDiagnostic) loadSavedAnalysis();
     window.scrollTo(0, 0);
+}
+
+function showAnalysis() {
+    const saved = state.lastDiagnostic && state.lastDiagnostic.topic === state.topic
+        ? state.lastDiagnostic
+        : null;
+    if (saved) {
+        renderAnalysis(saved);
+        return;
+    }
+    state.lastDiagnostic = null;
+    if (!state.student) {
+        renderEmptyAnalysis();
+        return;
+    }
+    renderAnalysisLoading();
+    loadSavedAnalysis();
+}
+
+function renderAnalysisLoading() {
+    $("#analysisArea").innerHTML = '<p class="loading">Loading your latest saved analysis...</p>';
 }
 
 function updateTopbar() {
@@ -158,7 +182,7 @@ function updateTopbar() {
     const ctn = $("#currentTopicName");
     if (ctn) ctn.textContent = topic.name || currentTopicName();
     const ha = document.querySelector("#headerAvatar"); if (ha) ha.textContent = initials;
-    const hv = document.querySelector("#streakValue"); if (hv && state.progress) hv.textContent = String((state.progress.attempts||[]).length);
+    const hv = document.querySelector("#streakValue"); if (hv && state.progress && state.progress.topic === state.topic) hv.textContent = String((state.progress.attempts||[]).length);
 }
 
 /* ---------- Topic selection ---------- */
@@ -190,7 +214,7 @@ function renderTopicSelector() {
             <button class="topic-card ${active ? "active" : ""}" data-topic="${escapeHTML(item.key)}" aria-pressed="${active}">
                 <div class="topic-top">
                     <div class="topic-left">
-                        <span class="topic-icon-wrap">${escapeHTML(item.icon || "?")}</span>
+                        <span class="topic-icon-wrap">${escapeHTML(item.icon || "▦")}</span>
                         <div class="topic-title-wrap">
                             <strong>${idx + 1}. ${escapeHTML(item.name)}</strong>
                             <small>${escapeHTML(item.description)}</small>
@@ -232,14 +256,16 @@ async function selectTopic(key) {
 
 function resetTopicState() {
     state.quizzes = {};
+    state.analysisRequest += 1;
+    state.progressRequest += 1;
     state.lastDiagnostic = null;
     state.weakConcepts = [];
     state.concepts = [];
     state.conceptNames = {};
     state.progress = null;
     state.questionResults = [];
-    $("#diagnosticArea").innerHTML = '<div class="empty-state"><div class="empty-icon">✎</div><h3>Ready when you are</h3><p>Start the diagnostic for ' + escapeHTML(currentTopicName()) + '.</p><button class="primary-button" data-action="start-diagnostic">Start diagnostic ?</button></div>';
-    $("#practiceArea").innerHTML = '<div class="empty-state"><div class="empty-icon">✧</div><h3>Your practice set is not ready yet</h3><p>Complete a diagnostic or start a mixed review for ' + escapeHTML(currentTopicName()) + '.</p><button class="primary-button" data-action="start-practice">Start mixed review ?</button></div>';
+    $("#diagnosticArea").innerHTML = '<div class="empty-state"><div class="empty-icon">✎</div><h3>Ready when you are</h3><p>Start the diagnostic for ' + escapeHTML(currentTopicName()) + '.</p><button class="primary-button" data-action="start-diagnostic">Start diagnostic →</button></div>';
+    $("#practiceArea").innerHTML = '<div class="empty-state"><div class="empty-icon">✧</div><h3>Your practice set is not ready yet</h3><p>Complete a diagnostic or start a mixed review for ' + escapeHTML(currentTopicName()) + '.</p><button class="primary-button" data-action="start-practice">Start mixed review →</button></div>';
     $("#analysisArea").innerHTML = '<div class="empty-state"><div class="empty-icon">◔</div><h3>Switching topic</h3><p>Loading the latest saved analysis for ' + escapeHTML(currentTopicName()) + '.</p></div>';
     $("#practiceBadge").textContent = "Personalized set";
     $("#learnBadge").textContent = "Concepts";
@@ -289,8 +315,10 @@ function changeStudent() {
 
 async function ensureConcepts() {
     if (state.concepts.length) return;
+    const topic = state.topic;
     try {
         const data = await api(topicUrl("/api/concepts"));
+        if (topic !== state.topic) return;
         state.concepts = data.concepts || [];
         state.conceptNames = {};
         state.concepts.forEach(item => { state.conceptNames[item.key] = item.name; });
@@ -386,16 +414,16 @@ function renderQuiz(stage) {
             <div class="control-right">
                 ${!feedback && quiz.answers[index] ? `<button class="secondary-button" data-quiz-check>Check answer</button>` : ""}
                 ${index < total - 1
-                    ? `<button class="primary-button" data-quiz-next ${feedback ? "" : "disabled"}>Next ?</button>`
-                    : `<button class="primary-button" data-quiz-submit ${answered === total ? "" : "disabled"}>Finish practice ?</button>`}
+                    ? `<button class="primary-button" data-quiz-next ${feedback ? "" : "disabled"}>Next →</button>`
+                    : `<button class="primary-button" data-quiz-submit ${answered === total ? "" : "disabled"}>Finish practice →</button>`}
             </div>`;
     } else {
         controls = `
             <button class="secondary-button" data-quiz-prev ${index === 0 ? "disabled" : ""}>← Previous</button>
             <div class="control-right">
                 ${index < total - 1
-                    ? `<button class="primary-button" data-quiz-next>Next ?</button>`
-                    : `<button class="primary-button" data-quiz-submit ${answered === total ? "" : "disabled"}>Submit assessment ?</button>`}
+                    ? `<button class="primary-button" data-quiz-next>Next →</button>`
+                    : `<button class="primary-button" data-quiz-submit ${answered === total ? "" : "disabled"}>Submit assessment →</button>`}
             </div>`;
     }
 
@@ -524,7 +552,7 @@ async function submitStage(stage, button) {
         showToast(error.message, "error");
         quiz.busy = false;
         button.disabled = false;
-        button.textContent = stage === "diagnostic" ? "Submit assessment ?" : "Finish practice ?";
+        button.textContent = stage === "diagnostic" ? "Submit assessment →" : "Finish practice →";
     }
 }
 
@@ -557,6 +585,10 @@ function reviewList(explanations) {
 }
 
 function renderAnalysis(result) {
+    if (!result) {
+        renderEmptyAnalysis();
+        return;
+    }
     const recommendations = (result.recommendations || []).map(item => `
         <article class="recommendation-card">
             <span class="recommendation-label">${escapeHTML(item.method)}</span>
@@ -599,8 +631,9 @@ function renderAnalysis(result) {
         <div class="action-panel">
             <div><strong>Next: study, then practise.</strong><p>Your ${escapeHTML(topicLabel)} practice set (${result.next_step && result.next_step.question_count ? result.next_step.question_count + " questions" : "your selected questions"}) is already prepared.</p></div>
             <div class="action-buttons">
+                <button class="primary-button" data-action="choose-approach">Choose Your Learning Approach →</button>
                 <button class="secondary-button" data-go="learn">Open learning plan</button>
-                <button class="primary-button" data-action="start-practice">Start adaptive practice ?</button>
+                <button class="secondary-button" data-action="start-practice">Start adaptive practice →</button>
             </div>
         </div>`;
 }
@@ -609,24 +642,24 @@ function renderEmptyAnalysis() {
     $("#analysisArea").innerHTML = `
         <div class="empty-state"><div class="empty-icon">◔</div><h3>No analysis yet</h3>
         <p>Complete the ${escapeHTML(currentTopicName())} diagnostic to see your score, weak concepts and learning interventions.</p>
-        <button class="primary-button" data-action="start-diagnostic">Start diagnostic ?</button></div>`;
+        <button class="primary-button" data-action="start-diagnostic">Start diagnostic →</button></div>`;
 }
 
 function renderPracticeResult(result) {
     const progress = result.progress || {};
     const comparison = progress.comparison;
     const comparisonHTML = comparison ? `
-        <div class="comparison-card"><span class="eyebrow">DIAGNOSTIC ? PRACTICE</span>
+        <div class="comparison-card"><span class="eyebrow">DIAGNOSTIC → PRACTICE</span>
             <div class="comparison-values">
                 <div><strong>${comparison.initial_percentage}%</strong><small>Initial diagnostic</small></div>
-                <span class="comparison-arrow">?</span>
+                <span class="comparison-arrow">→</span>
                 <div><strong>${comparison.latest_percentage}%</strong><small>Latest practice</small></div>
                 <span class="change-pill ${comparison.point_change < 0 ? "negative" : ""}">${comparison.point_change > 0 ? "+" : ""}${comparison.point_change} points</span>
             </div><p class="muted">${escapeHTML(comparison.message)}</p></div>` : "";
 
     const conceptHTML = (progress.concepts || []).map(item => `
         <div class="concept-status-row"><strong>${escapeHTML(item.name || item.short)}</strong>
-            <span>${item.diagnostic_percentage == null ? "—" : item.diagnostic_percentage + "%"} ? ${item.practice_percentage == null ? "—" : item.practice_percentage + "%"}</span>
+            <span>${item.diagnostic_percentage == null ? "—" : item.diagnostic_percentage + "%"} → ${item.practice_percentage == null ? "—" : item.practice_percentage + "%"}</span>
             <span class="status-badge ${escapeHTML(item.status)}">${escapeHTML(item.status.replace(/_/g, " "))}</span></div>`).join("");
 
     quizContainer("practice").innerHTML = `
@@ -643,13 +676,13 @@ function renderPracticeResult(result) {
                 ${result.weak_area_names.length ? result.weak_area_names.map(n => `<div class="weak-item">↗ ${escapeHTML(n)}</div>`).join("") : '<div class="weak-item good">✓ All practised concepts reached the threshold.</div>'}
             </div>
         </div>
-        <div class="concept-status-list"><h3 class="subheading">Diagnostic ? practice by concept</h3>${conceptHTML}</div>
+        <div class="concept-status-list"><h3 class="subheading">Diagnostic → practice by concept</h3>${conceptHTML}</div>
         <details class="review-section"><summary>Review all ${result.explanations.length} practice answers</summary>${reviewList(result.explanations)}</details>
         <div class="action-panel">
             <div><strong>Progress saved.</strong><p>View the full analytics and your attempt history.</p></div>
             <div class="action-buttons">
                 <button class="secondary-button" data-action="start-diagnostic">Retake diagnostic ↻</button>
-                <button class="primary-button" data-go="progress">View progress ?</button>
+                <button class="primary-button" data-go="progress">View progress →</button>
             </div>
         </div>`;
     $("#practiceBadge").textContent = "Practice complete · " + currentTopicName();
@@ -704,7 +737,7 @@ function renderLearn() {
             </details>`;
         }).join("")}
         <div class="action-panel"><div><strong>Finished studying?</strong><p>Practise the concepts selected for ${escapeHTML(currentTopicName())}.</p></div>
-            <button class="primary-button" data-action="start-practice">Start adaptive practice ?</button></div>`;
+            <button class="primary-button" data-action="start-practice">Start adaptive practice →</button></div>`;
 }
 
 /* ---------- Progress and history ---------- */
@@ -717,11 +750,15 @@ async function loadHistory() {
 
 async function loadProgress() {
     if (!state.student) return;
+    const topic = state.topic;
+    const student = state.student;
+    const request = ++state.progressRequest;
     try {
         const [data, log] = await Promise.all([
-            api(topicUrl("/api/progress?" + studentParam())),
-            api(topicUrl("/api/history?" + studentParam()))
+            api("/api/progress?topic=" + encodeURIComponent(topic) + "&student=" + encodeURIComponent(student)),
+            api("/api/history?topic=" + encodeURIComponent(topic) + "&student=" + encodeURIComponent(student))
         ]);
+        if (request !== state.progressRequest || topic !== state.topic || student !== state.student) return;
         state.progress = data;
         state.questionResults = log.question_results || [];
         if (data.topics && data.topics.length) {
@@ -742,20 +779,32 @@ async function loadProgress() {
             updateTopicBadge();
         }
         await ensureConcepts();
+        if (request !== state.progressRequest || topic !== state.topic || student !== state.student) return;
         renderTopicSelector();
         renderDashboard();
         renderProgress();
         renderHistory();
         if (!state.lastDiagnostic || state.lastDiagnostic.topic !== state.topic) loadSavedAnalysis();
     } catch (error) {
+        if (request !== state.progressRequest || topic !== state.topic || student !== state.student) return;
         $("#progressArea").innerHTML = '<p class="error">' + escapeHTML(error.message) + "</p>";
     }
 }
 
 async function loadSavedAnalysis() {
-    if (!state.student || state.lastDiagnostic) return;
+    if (!state.student) return;
+    if (state.lastDiagnostic && state.lastDiagnostic.topic === state.topic) return;
+    const topic = state.topic;
+    const student = state.student;
+    const request = ++state.analysisRequest;
     try {
-        const data = await api(topicUrl("/api/analysis?" + studentParam()));
+        const data = await api(
+            "/api/analysis?topic=" + encodeURIComponent(topic) +
+            "&student=" + encodeURIComponent(student)
+        );
+        if (request !== state.analysisRequest || topic !== state.topic || student !== state.student) return;
+        // A fresh diagnostic may have been submitted while this request was in flight.
+        if (state.lastDiagnostic && state.lastDiagnostic.topic === state.topic) return;
         if (data.analysis) {
             state.lastDiagnostic = data.analysis;
             state.weakConcepts = data.analysis.weak_areas || [];
@@ -764,12 +813,13 @@ async function loadSavedAnalysis() {
             renderEmptyAnalysis();
         }
     } catch (error) {
-        // Keep the empty analysis state; progress and history remain available.
+        if (request !== state.analysisRequest || topic !== state.topic || student !== state.student) return;
+        if (!state.lastDiagnostic) renderEmptyAnalysis();
     }
 }
 
 function renderDashboard() {
-    const data = state.progress;
+    const data = state.progress && state.progress.topic === state.topic ? state.progress : null;
     const attempts = data ? data.attempts : [];
     const diagnostics = attempts.filter(a => a.stage === "diagnostic");
     const practices = attempts.filter(a => a.stage === "practice");
@@ -778,25 +828,25 @@ function renderDashboard() {
     const weak = latestDiag ? (latestDiag.weak_areas || []).length : 0;
     const comparison = data && data.comparison;
     const setText = (id, val) => { const el = document.querySelector(id); if (el) el.textContent = val; };
-    setText("#dashScore", latestDiag ? latestDiag.percentage + "%" : "?");
+    setText("#dashScore", latestDiag ? latestDiag.percentage + "%" : "—");
     setText("#dashPractice", latestPractice ? latestPractice.percentage + "%" : "0");
-    setText("#dashWeak", latestDiag ? String(weak) : "?");
+    setText("#dashWeak", latestDiag ? String(weak) : "—");
     setText("#dashAttempts", String(attempts.length));
     setText("#streakValue", String(attempts.length));
     setText("#dashGreeting", "Welcome back, " + (state.student || "Student"));
     setText("#dashMessage", attempts.length ? "Ready to continue your " + currentTopicName() + " learning path?" : "Start a " + currentTopicName() + " diagnostic to build your personal learning plan.");
     const startBtn = $("#dashStart"); if (startBtn) startBtn.textContent = latestDiag ? "Retake diagnostic" : "Start diagnostic";
     const cont = $("#dashContinue");
-    if (cont) { cont.innerHTML = 'Resume Drill <span aria-hidden="true">?</span>'; cont.onclick = () => { if (!latestDiag) startQuiz("diagnostic"); else if (state.weakConcepts.length || weak) startQuiz("practice"); else showScreen("learn"); }; }
+    if (cont) { cont.innerHTML = 'Resume Drill <span aria-hidden="true">→</span>'; cont.onclick = () => { if (!latestDiag) startQuiz("diagnostic"); else if (state.weakConcepts.length || weak) startQuiz("practice"); else showScreen("learn"); }; }
     setText("#heroTopicLabel", currentTopicName());
     setText("#heroNextTarget", !latestDiag ? "Complete diagnostic assessment" : (weak ? "Strengthen weak concepts" : "Continue adaptive practice"));
     setText("#heroGainPill", comparison ? ((comparison.point_change > 0 ? "+" : "") + comparison.point_change + " pts") : (latestDiag ? latestDiag.percentage + "% score" : "Start diagnostic"));
     setText("#heroMeta", attempts.length ? attempts.length + " saved attempt" + (attempts.length === 1 ? "" : "s") : "No attempts yet");
     setText("#progressChipText", latestPractice ? "Latest practice: " + latestPractice.percentage + "%" : (latestDiag ? "Diagnostic completed" : "Current learning progress"));
     setText("#telemetryNote", latestDiag ? "Updated from last diagnostic" : "Awaiting data");
-    setText("#masteryRing", latestDiag ? latestDiag.percentage + "%" : "?");
+    setText("#masteryRing", latestDiag ? latestDiag.percentage + "%" : "—");
     setText("#masterySub", comparison ? ((comparison.point_change > 0 ? "+" : "") + comparison.point_change + " pts vs diagnostic") : "Most recent diagnostic");
-    setText("#diagnosticScore", latestDiag ? (latestDiag.score + "/" + latestDiag.total) : "?");
+    setText("#diagnosticScore", latestDiag ? (latestDiag.score + "/" + latestDiag.total) : "—");
     setText("#diagnosticTag", latestDiag ? (latestDiag.percentage >= 70 ? "On track" : "Needs focus") : "No data");
     setText("#diagnosticSub", latestDiag ? "Latest diagnostic score" : "Complete a diagnostic");
     setText("#attentionSub", latestDiag ? (weak ? weak + " concept(s) below 70%" : "No weak concepts detected") : "Weak concepts below 70%");
@@ -822,7 +872,7 @@ function renderRecentActivity(attempts) {
     const box = $("#recentActivity"); if (!box) return;
     if (!attempts.length) { box.innerHTML = `<div class="stitch-card empty-rec"><p class="muted">No saved attempts yet.</p></div>`; return; }
     const recent = attempts.slice().reverse().slice(0, 3);
-    box.innerHTML = recent.map(item => `<div class="stitch-card recent-item"><div class="recent-left"><div class="recent-icon">${item.stage === "diagnostic" ? "?" : "?"}</div><div style="min-width:0"><div class="recent-name">${escapeHTML(item.stage === "diagnostic" ? "Diagnostic Assessment" : "Adaptive Practice")}</div><div class="recent-sub"><b>${item.score}/${item.total}</b> ? ${item.percentage}% ? ${escapeHTML((item.created_at||"").slice(0,16))}</div></div></div><button class="recent-btn" data-go="${item.stage === "diagnostic" ? "analysis" : "progress"}" type="button">${item.stage === "diagnostic" ? "Review" : "Insights"}</button></div>`).join("");
+    box.innerHTML = recent.map(item => `<div class="stitch-card recent-item"><div class="recent-left"><div class="recent-icon">${item.stage === "diagnostic" ? "◎" : "✧"}</div><div style="min-width:0"><div class="recent-name">${escapeHTML(item.stage === "diagnostic" ? "Diagnostic Assessment" : "Adaptive Practice")}</div><div class="recent-sub"><b>${item.score}/${item.total}</b> · ${item.percentage}% · ${escapeHTML((item.created_at||"").slice(0,16))}</div></div></div><button class="recent-btn" data-go="${item.stage === "diagnostic" ? "analysis" : "progress"}" type="button">${item.stage === "diagnostic" ? "Review" : "Insights"}</button></div>`).join("");
 }
 
 function attemptChart(attempts) {
@@ -853,12 +903,12 @@ function attemptChart(attempts) {
 }
 
 function renderProgress() {
-    const data = state.progress;
+    const data = state.progress && state.progress.topic === state.topic ? state.progress : null;
     if (!data || !data.attempts.length) {
         $("#progressArea").innerHTML = `
             <div class="empty-state"><div class="empty-icon">↗</div><h3>No ${escapeHTML(currentTopicName())} progress recorded yet</h3>
                 <p>Finish a diagnostic and an adaptive practice set for this topic to see your improvement.</p>
-                <button class="primary-button" data-action="start-diagnostic">Start diagnostic ?</button></div>`;
+                <button class="primary-button" data-action="start-diagnostic">Start diagnostic →</button></div>`;
         return;
     }
     const comparison = data.comparison;
@@ -874,12 +924,12 @@ function renderProgress() {
             <div class="metric-card"><span class="metric-label">${escapeHTML(currentTopicName().toUpperCase())} ATTEMPTS</span><strong>${data.counts.attempt_count}</strong><small>Saved attempts</small></div>
             <div class="metric-card"><span class="metric-label">DIAGNOSTICS</span><strong>${data.counts.diagnostic_count}</strong><small>Initial evaluations</small></div>
             <div class="metric-card"><span class="metric-label">PRACTICE SETS</span><strong>${data.counts.practice_count}</strong><small>Adaptive sessions</small></div>
-            <div class="metric-card"><span class="metric-label">POINT CHANGE</span><strong>${comparison ? (comparison.point_change > 0 ? "+" : "") + comparison.point_change : "—"}</strong><small>Diagnostic ? practice</small></div>
+            <div class="metric-card"><span class="metric-label">POINT CHANGE</span><strong>${comparison ? (comparison.point_change > 0 ? "+" : "") + comparison.point_change : "—"}</strong><small>Diagnostic → practice</small></div>
         </div>
         ${comparison ? `<div class="comparison-card"><span class="eyebrow">${escapeHTML(currentTopicName().toUpperCase())} LEARNING IMPROVEMENT</span>
             <div class="comparison-values">
                 <div><strong>${comparison.initial_percentage}%</strong><small>First diagnostic</small></div>
-                <span class="comparison-arrow">?</span>
+                <span class="comparison-arrow">→</span>
                 <div><strong>${comparison.latest_percentage}%</strong><small>Latest practice</small></div>
                 <span class="change-pill ${comparison.point_change < 0 ? "negative" : ""}">${comparison.point_change > 0 ? "+" : ""}${comparison.point_change} percentage points</span>
             </div><p class="muted">${escapeHTML(comparison.message)}</p></div>` : ""}
@@ -892,7 +942,7 @@ function renderProgress() {
 }
 
 function renderHistory() {
-    const data = state.progress;
+    const data = state.progress && state.progress.topic === state.topic ? state.progress : null;
     const area = $("#historyArea");
     if (!data || !data.attempts.length) {
         area.innerHTML = '<div class="empty-state"><p>No saved ' + escapeHTML(currentTopicName()) + ' attempts yet. Your history will appear here.</p></div>';
@@ -974,6 +1024,17 @@ document.addEventListener("click", event => {
     if (!action) return;
     if (action.dataset.action === "start-diagnostic") startQuiz("diagnostic");
     if (action.dataset.action === "start-practice") startQuiz("practice");
+    if (action.dataset.action === "choose-approach") showScreen("approach");
+    // two-step: pick approach (mark selected) then Start Learning; also keep one-step start
+    if (action.dataset.action === "pick-approach") pickApproach(action.dataset.approach);
+    if (action.dataset.action === "retry-learning") { if (action.dataset.approach) selectApproach(action.dataset.approach); }
+    if (action.dataset.action === "complete-concept") completeConcept(action);
+    if (action.dataset.action === "check-understanding") checkUnderstanding(action);
+    if (action.dataset.action === "check-knowledge") checkKnowledge(action);
+    if (action.dataset.action === "check-predict") checkPredict(action);
+    if (action.dataset.action === "reveal-solution") { const t = document.getElementById(action.dataset.target); if (t) t.hidden = !t.hidden; }
+    if (action.dataset.action === "start-learning") { const a = action.dataset.approach || state.selectedApproach; if (a) selectApproach(a); }
+    if (action.dataset.action === "select-approach") selectApproach(action.dataset.approach);
 });
 
 async function checkServer() {
@@ -999,3 +1060,380 @@ async function bootstrap() {
     }
 }
 bootstrap();
+
+
+/* ---------- Three selectable personalized learning approaches ---------- */
+
+function _approachEsc(s) { return escapeHTML(s == null ? "" : String(s)); }
+
+async function renderApproach() {
+    const box = $("#approachArea");
+    if (!box) return;
+    if (!state.student) {
+        box.innerHTML = '<div class="empty-state"><div class="empty-icon">◔</div><h3>Sign in first</h3><p>Enter your name, complete a diagnostic, then choose a learning approach.</p></div>';
+        return;
+    }
+    box.innerHTML = '<p class="loading">Loading learning approaches…</p>';
+    try {
+        const data = await api("/api/learning-approaches?" + new URLSearchParams({ topic: state.topic }).toString());
+        renderApproachCards(box, data);
+    } catch (error) {
+        box.innerHTML = '<div class="empty-state"><div class="empty-icon">!</div><h3>Could not load approaches</h3><p>' + _approachEsc(error.message) + '</p><button class="secondary-button" data-go="analysis">Back to analysis</button></div>';
+    }
+}
+
+function renderApproachCards(box, data) {
+    const approaches = data.approaches || [];
+    const current = data.current_approach || null;
+    if (!approaches.length) {
+        box.innerHTML = '<div class="empty-state"><div class="empty-icon">◔</div><h3>No approaches available</h3><p>Complete a diagnostic first.</p></div>';
+        return;
+    }
+    const weak = (data.weak_area_names && data.weak_area_names.length)
+        ? '<p class="approach-weak"><strong>Personalised to your results.</strong> Weak concepts first: ' + data.weak_area_names.map(_approachEsc).join(", ") + '.</p>'
+        : '<p class="approach-weak muted">No weak concepts detected; you will get challenging review.</p>';
+    const hint = data.has_diagnostic ? '' : '<p class="muted small">Complete a diagnostic for personalisation; general content shown.</p>';
+    const selected = state.selectedApproach || current || null;
+    const cards = approaches.map(a => {
+        const sel = selected === a.key;
+        return ''
+            + '<div class="approach-card ' + (sel ? 'selected' : '') + '" role="radio" aria-checked="' + sel + '" data-approach="' + _approachEsc(a.key) + '">'
+            +   '<span class="approach-badge">' + _approachEsc(a.short) + '</span>'
+            +   '<h4 class="approach-name">' + _approachEsc(a.name) + '</h4>'
+            +   '<p class="approach-explanation">' + _approachEsc(a.explanation) + '</p>'
+            +   '<p class="approach-experience"><strong>What you will experience:</strong> ' + _approachEsc(a.experience) + '</p>'
+            +   '<button type="button" class="approach-cta primary-button" data-action="pick-approach" data-approach="' + _approachEsc(a.key) + '">'
+            +     (sel ? 'Selected ✓' : 'Select') + '</button>'
+            + '</div>';
+    }).join("");
+    const anySelected = !!selected;
+    box.innerHTML = ''
+        + '<div class="approach-intro"><h3 class="approach-title">Choose Your Learning Approach</h3>'
+        +   '<p class="muted">Select ONE approach, then press <strong>Start Learning</strong>. Rule-based; personalised to ' + _approachEsc(data.topic_name || currentTopicName()) + '; no trained ML.</p>'
+        +   weak + hint
+        + '</div>'
+        + '<div class="approach-grid" role="radiogroup" aria-label="Learning approach">' + cards + '</div>'
+        + '<div class="approach-start-bar">'
+        +   '<span class="approach-selected-label">' + (anySelected ? 'Selected: ' + _approachEsc(selected) : 'No approach selected yet') + '</span>'
+        +   '<button type="button" class="primary-button approach-start-all" data-action="start-learning" ' + (anySelected ? '' : 'disabled') + '>Start Learning →</button>'
+        + '</div>'
+        + '<p class="approach-note muted small">One approach at a time. Back navigation will not duplicate your choice.</p>';
+}
+
+function pickApproach(approach) {
+    if (!approach) return;
+    state.selectedApproach = approach;
+    // mark selection WITHOUT re-fetching/re-rendering (avoids async race + blank)
+    const box = $("#approachArea"); if (!box) return;
+    box.querySelectorAll(".approach-card").forEach(card => {
+        const on = card.dataset.approach === approach;
+        card.classList.toggle("selected", on);
+        card.setAttribute("aria-checked", on ? "true" : "false");
+        const cta = card.querySelector("[data-action='pick-approach']");
+        if (cta) cta.textContent = on ? "Selected ✓" : "Select";
+    });
+    const start = box.querySelector("[data-action='start-learning']");
+    if (start) start.disabled = false;
+    const label = box.querySelector(".approach-selected-label");
+    if (label) label.textContent = "Selected: " + approach;
+}
+
+let approachRenderSeq = 0;
+
+async function selectApproach(approach) {
+    if (!approach) return;
+    const box = $("#approachArea");
+    const mySeq = ++approachRenderSeq;          // async race guard
+    if (box) box.innerHTML = '<p class="loading">Starting ' + _approachEsc(approach) + '…</p>';
+    try {
+        const res = await api("/api/learning-approach", {
+            method: "POST",
+            body: JSON.stringify({ approach: approach, topic: state.topic }),
+        });
+        if (mySeq !== approachRenderSeq) return; // a newer render won; don't overwrite/blank
+        state.learningApproach = res.approach;
+        state.learningPath = res.learning_path || {};
+        // All three approaches render the complete learning workspace (never blank).
+        // Practice-Based / Dry-Run includes practice_questions to continue to targeted
+        // practice after the lesson; the practice quiz screen remains available separately.
+        renderLearningPath(box, res);
+    } catch (error) {
+        if (mySeq !== approachRenderSeq) return;
+        // never leave a blank screen: visible error + recovery action
+        if (box) box.innerHTML =
+            '<div class="empty-state approach-error"><div class="empty-icon">!</div>'
+            + '<h3>Could not start this learning approach</h3>'
+            + '<p>' + _approachEsc(error.message || "Unknown error") + '</p>'
+            + '<button class="secondary-button" data-action="retry-learning" data-approach="' + _approachEsc(approach) + '" type="button">Retry</button>'
+            + ' <button class="secondary-button" data-action="choose-approach" type="button">Back to approaches</button></div>';
+        showToast(error.message, "error");
+    }
+}
+
+function renderLearningPath(box, res) {
+    if (!box) return;
+    const lp = res.learning_path || {};
+    const topicName = _approachEsc(lp.topic_name || currentTopicName());
+    const weakNames = (lp.weak_area_names || []).filter(Boolean);
+    const weakNote = weakNames.length
+        ? '<p class="approach-weak"><strong>Personalised from your assessment.</strong> Weak concepts first: ' + weakNames.map(_approachEsc).join(", ") + '.</p>'
+        : '<p class="approach-weak muted">No weak concepts detected; reviewing all concepts; challenging review where proficient.</p>';
+    let body = '', kind = _approachEsc(lp.approach_name || "LEARNING APPROACH");
+    try {
+        if (lp.kind === "concept") body = renderConceptPath(lp);
+        else if (lp.kind === "example") body = renderExamplePath(lp);
+        else if (lp.kind === "practice") body = renderDryRunPath(lp);
+    } catch (e) {
+        // never blank: fall back to a minimal but real render
+        body = '<p class="muted">Content could not be fully rendered. Core concepts are still available above; you can retry or choose another approach.</p>';
+    }
+    if (!body) body = '<p class="muted">No module content available for this topic. Complete a diagnostic or choose another approach.</p>';
+
+    // personalized learning objectives (real; derived from assessment + topic)
+    const objectives = weakNames.length
+        ? '<li>Strengthen your weak concepts first: ' + weakNames.map(_approachEsc).join(", ") + '.</li>'
+        : '<li>Review every ' + topicName + ' concept and check your understanding.</li>';
+    const objBlock = '<div class="learning-objectives"><h4>Your learning objectives</h4><ul>'
+        + objectives
+        + '<li>Understand each concept and complete the knowledge checks.</li>'
+        + '<li>Track your progress and revisit anything incomplete.</li></ul></div>';
+
+    box.innerHTML = ''
+        + '<div class="approach-started learning-workspace">'
+        +   '<div class="section-head workspace-head"><div>'
+        +     '<span class="eyebrow">' + kind + ' · ' + topicName + '</span>'
+        +     '<h3>' + _approachEsc(lp.title || "Learning module") + '</h3>'
+        +     '<p class="muted small">' + topicName + ' · rule-based; no trained ML. ' + _approachEsc(lp.instruction || "") + '</p></div>'
+        +     '<div class="workspace-actions-top">'
+        +       '<button class="secondary-button small-btn" data-action="choose-approach" type="button">← Back to approaches</button>'
+        +     '</div></div>'
+        +   '<div class="module-progress"><div class="module-progress-label" id="moduleProgressLabel">0 completed · 0%</div>'
+        +     '<div class="module-progress-track"><div class="module-progress-bar" id="moduleProgressBar" style="width:0%"></div></div></div>'
+        +   weakNote
+        +   objBlock
+        +   '<div class="learning-body">' + body + '</div>'
+        +   '<div class="action-panel"><div><strong>Next: practise &amp; track.</strong><p>Progress and history update; nothing is double-counted on refresh.</p></div>'
+        +     '<div class="action-buttons">'
+        +       '<button class="primary-button" data-action="start-practice">Start adaptive practice →</button>'
+        +       '<button class="secondary-button" data-go="progress">Progress</button>'
+        +       '<button class="secondary-button" data-go="history">History</button>'
+        +       '<button class="secondary-button" data-action="choose-approach">Choose another approach</button>'
+        +     '</div></div>'
+        + '</div>';
+    // nav within module
+    restoreModuleProgress();
+    updateModuleProgress();
+}
+
+function renderConceptPath(lp) {
+    const items = (lp.concepts || []).filter(Boolean);
+    if (!items.length) return '<p class="muted">No concepts available for this topic yet.</p>';
+    return '<ol class="concept-steps">' + items.map((c, idx) => {
+        const step = (c.step || idx + 1), total = (c.total_steps || items.length);
+        const itemKey = 'concept:' + (c.category || idx);
+        const weak = !!c.weak;
+        const check = (c.understanding_check || {});
+        const checkHtml = check.question
+            ? '<div class="understanding-check"><strong>Understanding check:</strong><p>'
+            + _approachEsc(check.question) + '</p>'
+            + '<div class="check-options">' + (check.options || []).map((opt, oi) => '<label class="check-option"><input type="radio" name="check-' + idx + '" value="' + oi + '"><span>' + _approachEsc(opt) + '</span></label>').join("")
+            + '</div>'
+            + '<button type="button" class="secondary-button small-btn" data-action="check-understanding" data-concept-idx="' + idx + '" data-check-answer="' + (check.answer != null ? check.answer : "") + '">Check answer</button>'
+            + '<div class="check-feedback" id="check-feedback-' + idx + '"></div></div>'
+            : '';
+        return ''
+            + '<li class="concept-step' + (weak ? ' weak' : '') + '" id="concept-' + (idx + 1) + '" data-concept-item="' + _approachEsc(itemKey) + '">'
+            +   '<div class="concept-step-head"><span class="concept-num">' + step + '/' + total + '</span>'
+            +     '<strong>' + _approachEsc(c.name || ("Concept " + step)) + '</strong>'
+            +     (weak ? '<span class="tag weak-tag">Weak — extra focus</span>' : '<span class="tag ok-tag">Proficient</span>') + '</div>'
+            +   (c.objective ? '<p class="concept-objective"><strong>Objective:</strong> ' + _approachEsc(c.objective) + '</p>' : '')
+            +   (c.diagram_type ? '<div class="diagram-wrap" data-diagram="' + _approachEsc(c.diagram_type) + '" data-topic="' + _approachEsc(lp.topic || "") + '" data-concept="' + _approachEsc(c.category || "") + '">'
+            +     '<div class="diagram-placeholder" role="img" aria-label="Diagram: ' + _approachEsc(c.diagram_type) + '"></div>'
+            +     '<p class="diagram-desc">' + _approachEsc(c.visual_description || "") + '</p>'
+            +   '</div>' : '')
+            +   (c.summary || c.simple_explanation ? '<p class="concept-summary">' + _approachEsc(c.simple_explanation || c.summary) + '</p>' : '')
+            +   (c.explanation ? '<p class="concept-explanation">' + _approachEsc(c.explanation) + '</p>' : '')
+            +   (c.analogy ? '<div class="analogy-box"><strong>Real-world analogy:</strong> <em>' + _approachEsc(c.analogy) + '</em></div>' : '')
+            +   (c.worked_example ? '<div class="worked-example"><strong>Worked example:</strong><p>' + _approachEsc(c.worked_example) + '</p></div>' : '')
+            +   (c.key_takeaways && c.key_takeaways.length ? '<div class="key-takeaways"><strong>Key takeaways:</strong><ul>' + c.key_takeaways.map(t => '<li>' + _approachEsc(t) + '</li>').join("") + '</ul></div>' : '')
+            +   (c.key_terms && c.key_terms.length ? '<div class="definitions"><strong>Definitions / key terms:</strong><ul>' + c.key_terms.map(t => '<li>' + _approachEsc(t) + '</li>').join("") + '</ul></div>' : '')
+            +   checkHtml
+            +   (c.practice ? '<p class="muted small"><strong>Try:</strong> ' + _approachEsc(c.practice) + '</p>' : '')
+            +   (weak ? '<p class="muted small"><strong>Extra support:</strong> this concept was weak in your assessment; re-read the explanation + example, then check yourself.</p>' : '<p class="muted small"><strong>You did well here.</strong> Quick review or continue; challenging practice is available.</p>')
+            +   '<div class="concept-controls">'
+            +     '<button type="button" class="primary-button small-btn complete-concept" data-action="complete-concept" data-concept="' + _approachEsc(c.category || "") + '" data-item="' + _approachEsc(itemKey) + '">Mark understood / complete concept</button>'
+            +     '<span class="completed-tag">✓ Completed</span>'
+            +   '</div>'
+            +   '<div class="concept-nav">'
+            +     (idx > 0 ? '<a class="secondary-button small-btn" href="#concept-' + (idx) + '">← Previous concept</a>' : '<span></span>')
+            +     (idx < items.length - 1 ? '<a class="primary-button small-btn" href="#concept-' + (idx + 2) + '">Continue to next concept →</a>' : '<button type="button" class="primary-button small-btn" data-action="start-practice">Continue to practice →</button>')
+            +   '</div>'
+            + '</li>';
+    }).join("") + '</ol>';
+}
+
+function renderExamplePath(lp) {
+    const items = (lp.concepts || []).filter(Boolean);
+    if (!items.length) return '<p class="muted">No examples available for this topic yet.</p>';
+    return '<div class="example-concepts">' + items.map((c, idx) => {
+        const weak = !!c.weak, itemKey = 'example:' + (c.category || idx);
+        const kcHtml = (c.knowledge_check || []).map((q, qi) =>
+            '<div class="knowledge-check-item"><strong>Q' + (qi + 1) + ':</strong> ' + _approachEsc(q.question) + '<br>'
+            + (q.options || []).map((opt, oi) => '<label class="check-option"><input type="radio" name="kc-' + idx + '-' + qi + '" value="' + oi + '"><span>' + _approachEsc(opt) + '</span></label>').join("")
+            + '<button type="button" class="secondary-button small-btn" data-action="check-knowledge" data-concept-idx="' + idx + '" data-kc-idx="' + qi + '" data-kc-answer="' + (q.answer != null ? q.answer : "") + '">Check</button>'
+            + '<div class="kc-feedback" id="kc-feedback-' + idx + '-' + qi + '"></div></div>').join("");
+        return '<section class="example-concept' + (weak ? ' weak' : '') + '" data-concept-item="' + _approachEsc(itemKey) + '">'
+            +   '<h4>' + _approachEsc(c.name || ("Concept " + (idx + 1))) + (weak ? ' <span class="tag weak-tag">Weak — extra focus</span>' : ' <span class="tag ok-tag">Proficient — harder variant</span>') + '</h4>'
+            +   (c.what_is ? '<p class="we-what"><strong>What is it?</strong> ' + _approachEsc(c.what_is) + '</p>' : '')
+            +   (c.why_needed ? '<p class="we-why"><strong>Why is it needed?</strong> ' + _approachEsc(c.why_needed) + '</p>' : '')
+            +   (c.how_it_works ? '<p class="we-how"><strong>How does it work?</strong> ' + _approachEsc(c.how_it_works) + '</p>' : '')
+            +   (c.terminology && c.terminology.length ? '<div class="definitions"><strong>Terminology:</strong><ul>' + c.terminology.map(t => '<li>' + _approachEsc(t) + '</li>').join("") + '</ul></div>' : '')
+            +   (c.steps && c.steps.length ? '<div class="step-by-step"><strong>Step by step:</strong><ol>' + c.steps.map(s => '<li>' + _approachEsc(s) + '</li>').join("") + '</ol></div>' : '')
+            +   (c.syntax_or_algorithm ? '<pre class="we-solution"><strong>Syntax / algorithm:</strong>\n' + _approachEsc(c.syntax_or_algorithm) + '</pre>' : '')
+            +   (c.worked_example ? '<div class="worked-example"><strong>Worked example:</strong><p>' + _approachEsc(c.worked_example) + '</p></div>' : '')
+            +   (c.complexity ? '<p class="muted small"><strong>Complexity:</strong> ' + _approachEsc(c.complexity) + '</p>' : '')
+            +   (c.common_mistakes && c.common_mistakes.length ? '<div class="common-mistakes"><strong>Common mistakes:</strong><ul>' + c.common_mistakes.map(t => '<li>' + _approachEsc(t) + '</li>').join("") + '</ul></div>' : '')
+            +   kcHtml
+            +   '<div class="concept-controls"><button type="button" class="primary-button small-btn" data-action="complete-concept" data-concept="' + _approachEsc(c.category || "") + '" data-item="' + _approachEsc(itemKey) + '">Mark understood / complete concept</button><span class="completed-tag">✓ Completed</span></div>'
+            + '</section>';
+    }).join("") + '</div>';
+}
+
+function renderDryRunPath(lp) {
+    const items = (lp.concepts || []).filter(Boolean);
+    if (!items.length) return '<p class="muted">No concepts available for this topic yet.</p>';
+    return '<div class="dryrun-concepts">' + items.map((c, idx) => {
+        const weak = !!c.weak, itemKey = 'dryrun:' + (c.category || idx);
+        const pn = (c.predict_next || {});
+        const pc = (c.practice_challenge || {});
+        const traceRows = (c.trace_table || []).map((row, ri) =>
+            '<tr><td>' + (row.step != null ? row.step : ri + 1) + '</td>'
+            + '<td>' + _approachEsc(row.line || "") + '</td>'
+            + '<td>' + _approachEsc(row.variables || "") + '</td>'
+            + '<td>' + _approachEsc(row.output || "") + '</td></tr>').join("");
+        const pnHtml = pn.question
+            ? '<div class="predict-next"><strong>Predict the next step:</strong><p>' + _approachEsc(pn.question) + '</p>'
+            + '<div class="check-options">' + (pn.options || []).map((opt, oi) => '<label class="check-option"><input type="radio" name="pn-' + idx + '" value="' + oi + '"><span>' + _approachEsc(opt) + '</span></label>').join("")
+            + '</div><button type="button" class="secondary-button small-btn" data-action="check-predict" data-concept-idx="' + idx + '" data-pn-answer="' + (pn.answer != null ? pn.answer : "") + '">Check prediction</button>'
+            + '<div class="pn-feedback" id="pn-feedback-' + idx + '"></div></div>'
+            : '';
+        const pcHtml = pc.code
+            ? '<div class="practice-challenge"><strong>Practice challenge:</strong><pre class="we-solution">' + _approachEsc(pc.code) + '</pre>'
+            + '<p class="muted small">' + _approachEsc(pc.explanation || "") + '</p>'
+            + '<button type="button" class="secondary-button small-btn" data-action="reveal-solution" data-target="pc-sol-' + idx + '">Show solution</button>'
+            + '<div class="reveal-target" id="pc-sol-' + idx + '" hidden><strong>Solution:</strong> ' + _approachEsc(pc.solution || "") + '</div></div>'
+            : '';
+        return '<section class="dryrun-concept' + (weak ? ' weak' : '') + '" data-concept-item="' + _approachEsc(itemKey) + '">'
+            +   '<h4>' + _approachEsc(c.name || ("Concept " + (idx + 1))) + (weak ? ' <span class="tag weak-tag">Weak — extra focus</span>' : ' <span class="tag ok-tag">Proficient — harder variant</span>') + '</h4>'
+            +   (c.objective ? '<p class="muted small"><strong>Objective:</strong> ' + _approachEsc(c.objective) + '</p>' : '')
+            +   (c.initial_state ? '<p class="muted small"><strong>Initial state:</strong> ' + _approachEsc(c.initial_state) + '</p>' : '')
+            +   (c.code_example ? '<pre class="we-solution"><strong>Code example:</strong>\n' + _approachEsc(c.code_example) + '</pre>' : '')
+            +   (c.execution_steps && c.execution_steps.length ? '<div class="execution-steps"><strong>Execution steps:</strong><ol>' + c.execution_steps.map(s => '<li>' + _approachEsc(s) + '</li>').join("") + '</ol></div>' : '')
+            +   (c.trace_table && c.trace_table.length ? '<div class="trace-wrap"><strong>Execution trace:</strong><table class="data-table"><thead><tr><th>Step</th><th>Line</th><th>Variables</th><th>Output</th></tr></thead><tbody>' + traceRows + '</tbody></table></div>' : '')
+            +   (c.intermediate_outputs && c.intermediate_outputs.length ? '<div class="muted small"><strong>Intermediate outputs:</strong> ' + c.intermediate_outputs.map(o => _approachEsc(o)).join(" · ") + '</div>' : '')
+            +   (c.final_output ? '<p class="muted small"><strong>Final output:</strong> ' + _approachEsc(c.final_output) + '</p>' : '')
+            +   (c.variable_changes && c.variable_changes.length ? '<div class="variable-changes"><strong>Variable / memory changes:</strong><ul>' + c.variable_changes.map(v => '<li>' + _approachEsc(v.step || "") + ': ' + _approachEsc(v.variable || "") + ' ' + _approachEsc(v.before || "") + ' → ' + _approachEsc(v.after || "") + '</li>').join("") + '</ul></div>' : '')
+            +   pnHtml
+            +   pcHtml
+            +   '<div class="concept-controls"><button type="button" class="primary-button small-btn" data-action="complete-concept" data-concept="' + _approachEsc(c.category || "") + '" data-item="' + _approachEsc(itemKey) + '">Mark understood / complete concept</button><span class="completed-tag">✓ Completed</span></div>'
+            + '</section>';
+    }).join("") + '</div>';
+}
+
+
+/* concept completion -> idempotent persistent progress */
+async function completeConcept(btn) {
+    const concept = btn.dataset.concept || "";
+    const item = btn.dataset.item || "";
+    const label = btn.dataset.label || concept;
+    btn.disabled = true; const orig = btn.textContent; btn.textContent = "Saving…";
+    try {
+        await api("/api/learning-progress", { method: "POST", body: JSON.stringify({
+            approach: state.learningApproach || "concept", topic: state.topic,
+            concept: concept, item_key: item, status: "completed",
+            assessment_id: (state.learningPath && state.learningPath.assessment_id) || null,
+        })});
+        markConceptDone(item, label, true);
+    } catch (e) { showToast(e.message, "error"); btn.disabled = false; btn.textContent = orig; }
+}
+
+function markConceptDone(item, label, persisted) {
+    const el = document.querySelector('[data-concept-item="' + (window.CSS ? CSS.escape(item) : item) + '"]');
+    if (el) { el.classList.add("completed"); el.classList.add("done"); }
+    updateModuleProgress();
+}
+
+function updateModuleProgress() {
+    const items = document.querySelectorAll('.concept-step, .example-concept, .worked-example');
+    const done = document.querySelectorAll('.concept-step.completed, .example-concept.completed, .worked-example.completed');
+    const total = items.length || 1;
+    const pct = Math.round(done.length / total * 100);
+    const bar = document.querySelector('#moduleProgressBar'); if (bar) bar.style.width = pct + '%';
+    const lab = document.querySelector('#moduleProgressLabel'); if (lab) lab.textContent = done.length + ' / ' + items.length + ' completed · ' + pct + '%';
+}
+
+/* ---------- Self-check answer handlers (never blank, always visible feedback) ---------- */
+
+function checkUnderstanding(btn) {
+    const idx = Number(btn.dataset.conceptIdx);
+    const correct = btn.dataset.checkAnswer;
+    const feedback = document.getElementById("check-feedback-" + idx);
+    const radios = document.querySelectorAll('input[name="check-' + idx + '"]');
+    let selected = null;
+    for (let i = 0; i < radios.length; i++) { if (radios[i].checked) { selected = String(i); break; } }
+    if (!feedback || selected === null) { showToast("Please select an option first.", "error"); return; }
+    if (selected === correct) {
+        feedback.innerHTML = '<span class="correct-mark">✓</span> Correct!';
+        feedback.className = "check-feedback correct";
+    } else {
+        feedback.innerHTML = '<span class="wrong-mark">✕</span> Not quite. Review the explanation and example above.';
+        feedback.className = "check-feedback incorrect";
+    }
+    feedback.hidden = false;
+}
+
+function checkKnowledge(btn) {
+    const cIdx = Number(btn.dataset.conceptIdx);
+    const kIdx = Number(btn.dataset.kcIdx);
+    const correct = btn.dataset.kcAnswer;
+    const feedback = document.getElementById("kc-feedback-" + cIdx + "-" + kIdx);
+    const radios = document.querySelectorAll('input[name="kc-' + cIdx + '-' + kIdx + '"]');
+    let selected = null;
+    for (let i = 0; i < radios.length; i++) { if (radios[i].checked) { selected = String(i); break; } }
+    if (!feedback || selected === null) { showToast("Please select an option first.", "error"); return; }
+    if (selected === correct) {
+        feedback.innerHTML = '<span class="correct-mark">✓</span> Correct!';
+        feedback.className = "check-feedback correct";
+    } else {
+        feedback.innerHTML = '<span class="wrong-mark">✕</span> Not quite. Re-read the concept and try again.';
+        feedback.className = "check-feedback incorrect";
+    }
+    feedback.hidden = false;
+}
+
+function checkPredict(btn) {
+    const idx = Number(btn.dataset.conceptIdx);
+    const correct = btn.dataset.pnAnswer;
+    const feedback = document.getElementById("pn-feedback-" + idx);
+    const radios = document.querySelectorAll('input[name="pn-' + idx + '"]');
+    let selected = null;
+    for (let i = 0; i < radios.length; i++) { if (radios[i].checked) { selected = String(i); break; } }
+    if (!feedback || selected === null) { showToast("Please select an option first.", "error"); return; }
+    if (selected === correct) {
+        feedback.innerHTML = '<span class="correct-mark">✓</span> Correct prediction!';
+        feedback.className = "check-feedback correct";
+    } else {
+        feedback.innerHTML = '<span class="wrong-mark">✕</span> Not quite. Trace the execution again to see what comes next.';
+        feedback.className = "check-feedback incorrect";
+    }
+    feedback.hidden = false;
+}
+
+async function restoreModuleProgress() {
+    try {
+        const data = await api("/api/learning-progress?topic=" + encodeURIComponent(state.topic) + "&approach=" + encodeURIComponent(state.learningApproach || "concept"));
+        const keys = new Set((data.progress || []).filter(p => p.status === "completed").map(p => p.item_key));
+        document.querySelectorAll('[data-concept-item]').forEach(el => { if (keys.has(el.dataset.conceptItem)) el.classList.add("completed"); });
+        updateModuleProgress();
+    } catch (e) { /* progress restore is best-effort; module still usable */ }
+}

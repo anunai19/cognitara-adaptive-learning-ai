@@ -920,6 +920,179 @@ def analysis():
 
 
 # ---------------------------------------------------------------------------
+# Phase: three selectable personalized learning approaches (rule-based; no ML)
+# ---------------------------------------------------------------------------
+
+def _latest_diagnostic(student, topic):
+    """Latest saved diagnostic for student+topic, or None (read-only)."""
+    attempts = [a for a in db.fetch_attempts(student, topic=topic) if a["stage"] == "diagnostic"]
+    return attempts[-1] if attempts else None
+
+
+def _approach_personalization(student, topic):
+    """Weak concepts + per-concept accuracy from the learner's real diagnostic."""
+    latest = _latest_diagnostic(student, topic) if student else None
+    concepts = engine.topic_concepts(topic)
+    weak_areas = [c for c in (latest.get("weak_areas", []) if latest else []) if c in concepts]
+    accuracy = {}
+    if student:
+        accuracy = {k: v for k, v in db.fetch_latest_concept_accuracy(student, "diagnostic", topic).items()
+                    if k in concepts}
+    assessment_id = str(latest["id"]) if latest else None
+    return weak_areas, accuracy, assessment_id, latest
+
+
+@app.route("/api/learning-approaches")
+def learning_approaches():
+    """List the three learning approaches + current selection + personalization basis."""
+    try:
+        topic = _resolve_topic()
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    student = _current_student()
+    approaches = engine.list_learning_approaches()
+    weak_areas, accuracy, assessment_id, latest = _approach_personalization(student, topic)
+    current = db.fetch_latest_selection(student, topic) if student else None
+    names = engine.topic_category_names(topic)
+    return jsonify({
+        "topic": topic,
+        "topic_name": engine.topic_name(topic),
+        "approaches": approaches,
+        "approach_keys": list(engine.LEARNING_APPROACH_KEYS),
+        "current_approach": current["approach"] if current else None,
+        "current_selection": current,
+        "weak_areas": weak_areas,
+        "weak_area_names": [names.get(c, c) for c in weak_areas],
+        "concept_accuracy": accuracy,
+        "assessment_id": assessment_id,
+        "has_diagnostic": latest is not None,
+        "rule_based": True,
+        "trained_ml": False,
+    })
+
+
+@app.route("/api/learning-approach", methods=["POST"])
+def choose_learning_approach():
+    """Validate + save ONE learning approach; return the personalized learning path.
+
+    Backend-validated; rejects invalid approach identifiers; associates selection
+    with correct learner + topic + assessment; idempotent (no duplicate rows on
+    back/refresh); does NOT create a duplicate assessment attempt.
+    """
+    try:
+        data = _json_body()
+        _check_unknown_fields(data, {"approach", "topic", CSRF_FIELD})
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    # topic
+    try:
+        topic = _resolve_topic(data)
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    # approach: backend validation; invalid rejected
+    try:
+        approach = engine.validate_approach(data.get("approach", ""))
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    student = _current_student()
+    if not student:
+        return jsonify({"error": "Please enter your name."}), 400
+
+    weak_areas, accuracy, assessment_id, latest = _approach_personalization(student, topic)
+
+    # save selection appropriately (idempotent; correct learner+topic+assessment)
+    selection = db.save_learning_selection(student, topic, approach, assessment_id)
+    session["learning_approach"] = approach
+    session["topic"] = topic
+
+    # build genuinely-different personalized learning path from real data
+    learning_path = engine.build_learning_path(approach, weak_areas, topic, accuracy)
+
+    # Practice-Based: persist assignment so /api/check + /api/submit(stage=practice)
+    # work and progress is recorded; do NOT create a duplicate attempt here.
+    if approach == "practice":
+        qids = learning_path.get("question_ids", [])
+        db.save_practice_assignment(student, weak_areas, qids, topic)
+        _store_session_assignment(topic, qids)
+
+    return jsonify({
+        "saved": True,
+        "approach": approach,
+        "selection": selection,
+        "topic": topic,
+        "topic_name": engine.topic_name(topic),
+        "assessment_id": assessment_id,
+        "weak_areas": weak_areas,
+        "learning_path": learning_path,
+    })
+
+
+@app.route("/api/learning-approach", methods=["GET"])
+def current_learning_approach():
+    try:
+        topic = _resolve_topic()
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    student = _current_student()
+    selection = db.fetch_latest_selection(student, topic) if student else None
+    return jsonify({"topic": topic, "approach": selection["approach"] if selection else None,
+                    "selection": selection})
+
+
+@app.route("/api/learning-progress", methods=["POST"])
+def record_learning_progress():
+    """Record idempotent learning-activity progress (Concept/Example). No scoring change."""
+    try:
+        data = _json_body()
+        _check_unknown_fields(data, {"approach", "topic", "concept", "item_key", "status", "assessment_id", CSRF_FIELD})
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    try:
+        topic = _resolve_topic(data)
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    try:
+        approach = engine.validate_approach(data.get("approach", ""))
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    student = _current_student()
+    if not student:
+        return jsonify({"error": "Please enter your name."}), 400
+    status = str(data.get("status", "completed")).strip().lower() or "completed"
+    if status not in ("completed", "in_progress", "reviewed"):
+        return jsonify({"error": "Invalid progress status."}), 400
+    assessment_id = data.get("assessment_id")
+    if assessment_id is not None and not isinstance(assessment_id, str):
+        return jsonify({"error": "assessment_id must be a string."}), 400
+    concept = str(data.get("concept", "") or "").strip()
+    item_key = str(data.get("item_key", "") or "").strip()[:200]
+    progress = db.save_learning_progress(student, topic, approach, concept=concept or None,
+                                         item_key=item_key or None, status=status,
+                                         assessment_id=(assessment_id or None))
+    return jsonify({"saved": True, "progress": progress})
+
+
+@app.route("/api/learning-progress", methods=["GET"])
+def get_learning_progress():
+    try:
+        topic = _resolve_topic()
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    student = _current_student()
+    approach = request.args.get("approach")
+    if approach:
+        try:
+            approach = engine.validate_approach(approach)
+        except engine.ValidationError as exc:
+            return jsonify({"error": str(exc)}), 400
+    progress = db.fetch_learning_progress(student, topic, approach) if student else []
+    return jsonify({"topic": topic, "progress": progress})
+
+
+# ---------------------------------------------------------------------------
 # Consistent, safe error handling (no tracebacks / DB details to clients)
 # ---------------------------------------------------------------------------
 

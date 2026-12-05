@@ -11,10 +11,13 @@ question IDs and concept keys so existing attempts and clients continue to work.
 
 from __future__ import annotations
 
+import learning_content
+
 PROFICIENCY_THRESHOLD = 0.70
 MAX_NAME_LENGTH = 60
 VALID_KEYS = ("A", "B", "C", "D")
 DEFAULT_TOPIC = "recursion"
+MAX_PRACTICE_QUESTIONS = 12
 
 
 class ValidationError(ValueError):
@@ -125,21 +128,21 @@ DIAGNOSTIC_QUESTIONS = [
                ("C", "A loop that never ends"), ("D", "A variable storing multiple values")],
               "A", "Recursion occurs when a function calls itself to solve a smaller version of a problem.", 1),
     _question("d2", "fundamentals", "Which problem is commonly solved using recursion?",
-              [("A", "Finding factorial"), ("B", "Declaring a variable"),
-               ("C", "Printing a fixed message"), ("D", "Naming a file")],
-              "A", "Factorial is a classic recursive problem because n! = n × (n-1)!.", 1),
+              [("A", "Printing a fixed message"), ("B", "Declaring a variable"),
+               ("C", "Finding factorial"), ("D", "Naming a file")],
+              "C", "Factorial is a classic recursive problem because n! = n × (n-1)!.", 1),
     _question("d3", "base_case", "Why is a base case necessary?",
               [("A", "To increase memory usage"), ("B", "To stop recursive calls"),
                ("C", "To create more functions"), ("D", "To repeat forever")],
               "B", "The base case stops recursion and prevents infinite calls.", 1),
     _question("d4", "base_case", "What is the base case of factorial?",
-              [("A", "factorial(0) = 1"), ("B", "factorial(n) = n * n"),
-               ("C", "factorial(5) = 100"), ("D", "factorial(n) = n + 1")],
-              "A", "Factorial uses 0! = 1 as its standard base case.", 2),
+              [("A", "factorial(n) = n + 1"), ("B", "factorial(n) = n * n"),
+               ("C", "factorial(5) = 100"), ("D", "factorial(0) = 1")],
+              "D", "Factorial uses 0! = 1 as its standard base case.", 2),
     _question("d5", "tracing", "If factorial(3) = 3 * factorial(2), what happens next?",
-              [("A", "factorial(2) = 2 * factorial(1)"), ("B", "factorial(3) = 100"),
-               ("C", "The program stops immediately"), ("D", "factorial(2) = 0")],
-              "A", "The recursive call continues with the smaller input 2.", 2),
+              [("A", "The program stops immediately"), ("B", "factorial(3) = 100"),
+               ("C", "factorial(2) = 2 * factorial(1)"), ("D", "factorial(2) = 0")],
+              "C", "The recursive call continues with the smaller input 2.", 2),
     _question("d6", "tracing", "What is the value of factorial(3)?",
               [("A", "3"), ("B", "6"), ("C", "9"), ("D", "12")],
               "B", "3! = 3 × 2 × 1 = 6.", 3),
@@ -159,17 +162,17 @@ PRACTICE_QUESTIONS = [
                ("C", "It must contain two loops"), ("D", "It cannot have parameters")],
               "A", "A recursive function calls itself.", 1),
     _question("p2", "fundamentals", "What is a recursive solution generally based on?",
-              [("A", "A smaller version of the same problem"), ("B", "Random values"),
-               ("C", "Only global variables"), ("D", "A database connection")],
-              "A", "Recursion reduces a problem into smaller subproblems.", 2),
+              [("A", "Only global variables"), ("B", "Random values"),
+               ("C", "A smaller version of the same problem"), ("D", "A database connection")],
+              "C", "Recursion reduces a problem into smaller subproblems.", 2),
     _question("p3", "base_case", "What can happen if recursion has no reachable base case?",
-              [("A", "It may continue until a stack overflow"), ("B", "It always returns zero"),
+              [("A", "It always returns zero"), ("B", "It may continue until a stack overflow"),
                ("C", "It becomes a loop automatically"), ("D", "It creates a new computer")],
-              "A", "Without a reachable stopping condition, recursive calls can exhaust the call stack.", 2),
+              "B", "Without a reachable stopping condition, recursive calls can exhaust the call stack.", 2),
     _question("p4", "base_case", "Which is a suitable base case for a countdown function?",
-              [("A", "if n == 0: stop"), ("B", "if n > 0: call forever"),
-               ("C", "if n == 100: multiply"), ("D", "if n < 0: increase n forever")],
-              "A", "A countdown can stop when n reaches zero.", 1),
+              [("A", "if n < 0: increase n forever"), ("B", "if n > 0: call forever"),
+               ("C", "if n == 100: multiply"), ("D", "if n == 0: stop")],
+              "D", "A countdown can stop when n reaches zero.", 1),
     _question("p5", "tracing", "If sum(3) = 3 + sum(2), and sum(2) = 2 + sum(1), what is added next?",
               [("A", "1 + sum(0)"), ("B", "3 + sum(3)"),
                ("C", "2 + sum(3)"), ("D", "0 + sum(3)")],
@@ -178,13 +181,13 @@ PRACTICE_QUESTIONS = [
               [("A", "2"), ("B", "4"), ("C", "6"), ("D", "8")],
               "B", "factorial(2) = 2, so 2 × 2 = 4.", 3),
     _question("p7", "call_stack", "When does a recursive function call get removed from the call stack?",
-              [("A", "When that function call returns"), ("B", "When the computer starts"),
-               ("C", "Before execution"), ("D", "Only after restarting")],
-              "A", "A function call is removed from the active call stack when it returns.", 1),
+              [("A", "Only after restarting"), ("B", "When the computer starts"),
+               ("C", "Before execution"), ("D", "When that function call returns")],
+              "D", "A function call is removed from the active call stack when it returns.", 1),
     _question("p8", "call_stack", "For factorial(2), what is the order of calls?",
-              [("A", "2, 1, 0"), ("B", "0, 2, 1"),
-               ("C", "1, 0, 2"), ("D", "2, 0, 1")],
-              "A", "The calls descend from factorial(2) to factorial(1) to factorial(0).", 3),
+              [("A", "1, 0, 2"), ("B", "0, 2, 1"),
+               ("C", "2, 1, 0"), ("D", "2, 0, 1")],
+              "C", "The calls descend from factorial(2) to factorial(1) to factorial(0).", 3),
 ]
 
 
@@ -300,9 +303,9 @@ ARR_DIAGNOSTIC = [
               [("A", "10"), ("B", "20"), ("C", "30"), ("D", "40")],
               "B", "Python uses zero-based indexing, so index 1 refers to the second element, 20.", 1),
     _question("arr_d3", "arr_insert_delete", "After arr = [1, 2, 4] and arr.insert(2, 3), what is arr?",
-              [("A", "[1, 3, 2, 4]"), ("B", "[1, 2, 3, 4]"),
-               ("C", "[1, 2, 4, 3]"), ("D", "[3, 1, 2, 4]")],
-              "B", "insert(2, 3) places 3 at index 2, shifting 4 to the right to produce [1, 2, 3, 4].", 2),
+              [("A", "[1, 3, 2, 4]"), ("B", "[3, 1, 2, 4]"),
+               ("C", "[1, 2, 4, 3]"), ("D", "[1, 2, 3, 4]")],
+              "D", "insert(2, 3) places 3 at index 2, shifting 4 to the right to produce [1, 2, 3, 4].", 2),
     _question("arr_d4", "arr_searching", "In linear search, when does the algorithm stop?",
               [("A", "After checking only the first element"),
                ("B", "Only after sorting the array"),
@@ -323,8 +326,8 @@ ARR_DIAGNOSTIC = [
               "C", "After removing a middle element, later elements move left to fill the gap, which can take O(n) time.", 3),
     _question("arr_d8", "arr_complexity", "Which operation is most likely O(n) for a list of size n?",
               [("A", "Reading arr[0]"), ("B", "Updating arr[3] = 9"),
-               ("C", "Finding a value with linear search"), ("D", "Getting len(arr) in Python")],
-              "C", "Linear search may compare against every element, so its time grows linearly with n.", 3),
+               ("C", "Getting len(arr) in Python"), ("D", "Finding a value with linear search")],
+              "D", "Linear search may compare against every element, so its time grows linearly with n.", 3),
 ]
 
 ARR_PRACTICE = [
@@ -333,15 +336,15 @@ ARR_PRACTICE = [
                ("C", "nums = {1: 2: 3}"), ("D", "nums = '1, 2, 3'")],
               "B", "Square brackets create a Python list; (1, 2, 3) is a tuple, not a list.", 1),
     _question("arr_p2", "arr_indexing", "What does this loop print?\narr = [4, 5, 6]\nfor x in arr:\n    print(x)",
-              [("A", "0 1 2"), ("B", "4 5 6"), ("C", "6 5 4"), ("D", "1 2 3")],
-              "B", "Iterating directly over a list visits each element in order, printing 4, 5, and 6.", 1),
+              [("A", "4 5 6"), ("B", "0 1 2"), ("C", "6 5 4"), ("D", "1 2 3")],
+              "A", "Iterating directly over a list visits each element in order, printing 4, 5, and 6.", 1),
     _question("arr_p3", "arr_insert_delete", "What is the result of this code?\narr = [10, 20, 30]\narr.append(40)",
               [("A", "[40, 10, 20, 30]"), ("B", "[10, 20, 40, 30]"),
                ("C", "[10, 20, 30, 40]"), ("D", "[10, 20, 30]")],
               "C", "append() adds a new element to the end of the list, producing [10, 20, 30, 40].", 1),
     _question("arr_p4", "arr_searching", "Using linear search on arr = [5, 8, 2, 9], what index is returned for target 2?",
-              [("A", "0"), ("B", "1"), ("C", "2"), ("D", "-1")],
-              "C", "Linear search checks 5 (index 0), 8 (index 1), then 2 (index 2) and returns index 2.", 2),
+              [("A", "0"), ("B", "1"), ("C", "-1"), ("D", "2")],
+              "D", "Linear search checks 5 (index 0), 8 (index 1), then 2 (index 2) and returns index 2.", 2),
     _question("arr_p5", "arr_complexity", "Which statement about array traversal is correct?",
               [("A", "It is O(1) because arrays are ordered"),
                ("B", "It is O(n) because each element may be visited"),
@@ -352,17 +355,17 @@ ARR_PRACTICE = [
               [("A", "[3, 6, 9]"), ("B", "[7, 6, 9]"), ("C", "[3, 7, 9]"), ("D", "[3, 6, 7]")],
               "C", "Index 1 is the second element. Assigning 7 replaces 6, giving [3, 7, 9].", 2),
     _question("arr_p7", "arr_searching", "What should a linear search function return if the target is not in the array?",
-              [("A", "The first element"),
-               ("B", "A value indicating not found, such as -1"),
+              [("A", "A value indicating not found, such as -1"),
+               ("B", "The first element"),
                ("C", "The array length as a match"),
                ("D", "It should always raise an error")],
-              "B", "A common convention is to return -1 (or another sentinel) when no element matches the target.", 3),
+              "A", "A common convention is to return -1 (or another sentinel) when no element matches the target.", 3),
     _question("arr_p8", "arr_complexity", "Inserting into the middle of a Python list is usually O(n) because:",
               [("A", "Python must sort the whole list first"),
                ("B", "Index access becomes impossible"),
-               ("C", "Elements after the insertion point shift right"),
-               ("D", "The list is converted to a string")],
-              "C", "Middle insertion requires moving later elements to make room, so the cost grows with the number of shifted elements.", 3),
+               ("C", "The list is converted to a string"),
+               ("D", "Elements after the insertion point shift right")],
+              "D", "Middle insertion requires moving later elements to make room, so the cost grows with the number of shifted elements.", 3),
 ]
 
 
@@ -476,67 +479,67 @@ LL_DIAGNOSTIC = [
                ("C", "Data and two indexes"), ("D", "Only a pointer")],
               "A", "A singly linked list node stores its data and a pointer/reference to the next node.", 1),
     _question("ll_d2", "list_singly", "In a singly linked list, what is the head?",
-              [("A", "The first node in the list"), ("B", "The last node in the list"),
+              [("A", "The last node in the list"), ("B", "The first node in the list"),
                ("C", "A node with no data"), ("D", "The middle node")],
-              "A", "The head is the first node in the list and the usual starting point for traversal.", 1),
+              "B", "The head is the first node in the list and the usual starting point for traversal.", 1),
     _question("ll_d3", "list_traversal", "When traversing a singly linked list, when should the loop stop?",
-              [("A", "When current is None/null"), ("B", "After one node"),
-               ("C", "When data is zero"), ("D", "When head changes")],
-              "A", "Traversal continues by following next pointers and stops when the current pointer becomes None/null.", 2),
+              [("A", "When data is zero"), ("B", "After one node"),
+               ("C", "When current is None/null"), ("D", "When head changes")],
+              "C", "Traversal continues by following next pointers and stops when the current pointer becomes None/null.", 2),
     _question("ll_d4", "list_insertion", "When inserting a new node after a given node, which step should happen first?",
-              [("A", "Set new_node.next to the next node"), ("B", "Delete the next node"),
-               ("C", "Set head to None"), ("D", "Traverse to the tail")],
-              "A", "You should set new_node.next first so you do not lose the reference to the rest of the list.", 2),
+              [("A", "Traverse to the tail"), ("B", "Delete the next node"),
+               ("C", "Set head to None"), ("D", "Set new_node.next to the next node")],
+              "D", "You should set new_node.next first so you do not lose the reference to the rest of the list.", 2),
     _question("ll_d5", "list_deletion", "How do you delete a middle node in a singly linked list?",
               [("A", "Make previous.next point to current.next"), ("B", "Set current.next to previous"),
                ("C", "Only remove its data"), ("D", "Move head to tail")],
               "A", "Deleting a middle node means bypassing it by linking the previous node directly to the node after it.", 2),
     _question("ll_d6", "list_nodes", "If a node's next pointer is None/null, what does that indicate?",
-              [("A", "It is the last node in the list"), ("B", "It is the head node"),
-               ("C", "The list is circular"), ("D", "The node has no data")],
-              "A", "A next pointer of None/null means there is no node after it, so it is the tail/last node.", 3),
+              [("A", "The list is circular"), ("B", "It is the head node"),
+               ("C", "It is the last node in the list"), ("D", "The node has no data")],
+              "C", "A next pointer of None/null means there is no node after it, so it is the tail/last node.", 3),
     _question("ll_d7", "list_traversal", "A list is head -> 4 -> 7 -> 9 -> None. What does current point to after two updates of current = current.next?",
-              [("A", "The node with value 9"), ("B", "The node with value 4"),
+              [("A", "The node with value 4"), ("B", "The node with value 9"),
                ("C", "The node with value 7"), ("D", "None")],
-              "A", "Starting at 4, one update moves to 7 and a second update moves to 9.", 3),
+              "B", "Starting at 4, one update moves to 7 and a second update moves to 9.", 3),
     _question("ll_d8", "list_deletion", "What is the correct way to delete the head node of a non-empty singly linked list?",
-              [("A", "Set head to head.next"), ("B", "Set head.next to head"),
-               ("C", "Set tail to head"), ("D", "Set head.data to None only")],
-              "A", "Removing the head means the second node becomes the new head, so head is updated to head.next.", 3),
+              [("A", "Set head.data to None only"), ("B", "Set head.next to head"),
+               ("C", "Set tail to head"), ("D", "Set head to head.next")],
+              "D", "Removing the head means the second node becomes the new head, so head is updated to head.next.", 3),
 ]
 
 LL_PRACTICE = [
     _question("ll_p1", "list_nodes", "Which statement about a singly linked list node is correct?",
-              [("A", "Its next pointer can refer to another node"), ("B", "It must store two next pointers"),
+              [("A", "It must store two next pointers"), ("B", "Its next pointer can refer to another node"),
                ("C", "It cannot store data"), ("D", "It always points to head")],
-              "A", "In a singly linked list, each node stores data and a next pointer that may refer to another node or None/null.", 1),
+              "B", "In a singly linked list, each node stores data and a next pointer that may refer to another node or None/null.", 1),
     _question("ll_p2", "list_singly", "What makes a linked list singly linked?",
               [("A", "Each node points only to the next node"), ("B", "It has only one node"),
                ("C", "It stores only one data type"), ("D", "It can be traversed both ways")],
               "A", "A singly linked list has one forward pointer per node, so traversal moves in one direction.", 1),
     _question("ll_p3", "list_traversal", "What is the first step in traversing a singly linked list?",
-              [("A", "Set current to head"), ("B", "Set head to None"),
-               ("C", "Set current to tail"), ("D", "Delete the first node")],
-              "A", "Traversal begins at the head, so current should start at head before following next pointers.", 2),
+              [("A", "Delete the first node"), ("B", "Set head to None"),
+               ("C", "Set current to tail"), ("D", "Set current to head")],
+              "D", "Traversal begins at the head, so current should start at head before following next pointers.", 2),
     _question("ll_p4", "list_insertion", "To insert a new node at the head of a singly linked list, what should you do?",
-              [("A", "Point new_node.next to old head, then update head"),
+              [("A", "Set new_node.next to None always"),
                ("B", "Point old head.next to new_node only"),
-               ("C", "Set new_node.next to None always"), ("D", "Replace the tail with new_node")],
-              "A", "For head insertion, the new node must link to the old head, and then head must be updated to the new node.", 2),
+               ("C", "Point new_node.next to old head, then update head"), ("D", "Replace the tail with new_node")],
+              "C", "For head insertion, the new node must link to the old head, and then head must be updated to the new node.", 2),
     _question("ll_p5", "list_deletion", "Why do you need the previous node when deleting a middle node in a singly linked list?",
               [("A", "To reconnect previous.next to current.next"), ("B", "To move backward from current"),
                ("C", "To create a new head"), ("D", "To change the node's data type")],
               "A", "Singly linked nodes have no backward pointer, so the previous node is needed to bypass the deleted node.", 2),
     _question("ll_p6", "list_nodes", "In the chain A -> B -> None, what is the value of B.next?",
-              [("A", "None/null"), ("B", "A"), ("C", "B"), ("D", "head")],
-              "A", "B is the last node in this chain, so its next pointer is None/null.", 3),
+              [("A", "A"), ("B", "None/null"), ("C", "B"), ("D", "head")],
+              "B", "B is the last node in this chain, so its next pointer is None/null.", 3),
     _question("ll_p7", "list_traversal", "A list contains 1 -> 2 -> 3 -> None. Which sequence shows correct traversal visits?",
-              [("A", "1, 2, 3"), ("B", "3, 2, 1"), ("C", "1, 3, 2"), ("D", "2, 1, 3")],
-              "A", "Singly linked list traversal follows next pointers from head to tail, visiting nodes in order.", 3),
+              [("A", "1, 3, 2"), ("B", "3, 2, 1"), ("C", "1, 2, 3"), ("D", "2, 1, 3")],
+              "C", "Singly linked list traversal follows next pointers from head to tail, visiting nodes in order.", 3),
     _question("ll_p8", "list_insertion", "You insert node X after node P in P -> Q. Which final structure is correct?",
-              [("A", "P -> X -> Q"), ("B", "X -> P -> Q"),
-               ("C", "P -> Q -> X -> P"), ("D", "P -> Q and X -> Q")],
-              "A", "After inserting X after P, P should point to X and X should point to Q, preserving the rest of the list.", 3),
+              [("A", "P -> Q and X -> Q"), ("B", "X -> P -> Q"),
+               ("C", "P -> Q -> X -> P"), ("D", "P -> X -> Q")],
+              "D", "After inserting X after P, P should point to X and X should point to Q, preserving the rest of the list.", 3),
 ]
 
 
@@ -656,8 +659,8 @@ STACK_DIAGNOSTIC = [
               "C", "3 was pushed last, so pop removes and returns 3 first.", 2),
     _question("st_d4", "stack_peek", "What does peek return for stack [4, 7, 9] (top is 9)?",
               [("A", "4, and removes it"), ("B", "9, and removes it"),
-               ("C", "9, without removing it"), ("D", "7, without removing it")],
-              "C", "Peek inspects the top element, 9, but leaves the stack unchanged.", 2),
+               ("C", "7, without removing it"), ("D", "9, without removing it")],
+              "D", "Peek inspects the top element, 9, but leaves the stack unchanged.", 2),
     _question("st_d5", "stack_applications", "Which problem is a natural fit for a stack?",
               [("A", "Serving customers in arrival order"), ("B", "Undoing the most recent edit"),
                ("C", "Finding the smallest value in a list"), ("D", "Storing records by ID")],
@@ -671,8 +674,8 @@ STACK_DIAGNOSTIC = [
               "A", "Pop removes and returns the top element, while peek only returns it.", 3),
     _question("st_d8", "stack_applications", "A browser back button returns to the most recent page. Why use a stack?",
               [("A", "Pages need alphabetical order"), ("B", "The oldest page is visited first"),
-               ("C", "The most recent page is visited first"), ("D", "Pages are accessed randomly")],
-              "C", "Back navigation is LIFO: the last visited page is the first one returned to.", 3),
+               ("C", "Pages are accessed randomly"), ("D", "The most recent page is visited first")],
+              "D", "Back navigation is LIFO: the last visited page is the first one returned to.", 3),
 ]
 
 STACK_PRACTICE = [
@@ -680,19 +683,19 @@ STACK_PRACTICE = [
               [("A", "1"), ("B", "2"), ("C", "3"), ("D", "All at once")],
               "C", "With LIFO, the last item pushed (3) is the first item popped.", 1),
     _question("st_p2", "stack_push", "Stack is [2, 4] with top 4. After push(6), what is the stack?",
-              [("A", "[6, 2, 4]"), ("B", "[2, 4, 6]"), ("C", "[2, 6, 4]"), ("D", "[2, 4]")],
-              "B", "Push places the new element at the top, so 6 goes after 4.", 1),
+              [("A", "[2, 4, 6]"), ("B", "[6, 2, 4]"), ("C", "[2, 6, 4]"), ("D", "[2, 4]")],
+              "A", "Push places the new element at the top, so 6 goes after 4.", 1),
     _question("st_p3", "stack_pop", "What happens when you pop from an empty stack?",
               [("A", "Returns 0"), ("B", "Returns the bottom"),
-               ("C", "It is an error/underflow"), ("D", "A new element is created")],
-              "C", "Popping an empty stack causes an underflow error because no element exists.", 1),
+               ("C", "A new element is created"), ("D", "It is an error/underflow")],
+              "D", "Popping an empty stack causes an underflow error because no element exists.", 1),
     _question("st_p4", "stack_peek", "After peeking at the top of stack [1, 5, 8], what is the stack?",
               [("A", "[1, 5]"), ("B", "[1, 5, 8]"), ("C", "[5, 8]"), ("D", "[8]")],
               "B", "Peek does not remove elements, so the stack remains [1, 5, 8].", 2),
     _question("st_p5", "stack_applications", "Why are stacks useful for checking balanced brackets?",
-              [("A", "Brackets are sorted by value"), ("B", "The most recent open bracket must close first"),
-               ("C", "All brackets close at the end"), ("D", "Brackets are processed randomly")],
-              "B", "Balanced brackets require the latest opening bracket to be matched first, a LIFO pattern.", 2),
+              [("A", "Brackets are sorted by value"), ("B", "Brackets are processed randomly"),
+               ("C", "All brackets close at the end"), ("D", "The most recent open bracket must close first")],
+              "D", "Balanced brackets require the latest opening bracket to be matched first, a LIFO pattern.", 2),
     _question("st_p6", "stack_push", "Start empty. Push 10, push 20, push 30. Which element is at the top?",
               [("A", "10"), ("B", "20"), ("C", "30"), ("D", "Empty")],
               "C", "Each push adds to the top, so 30, pushed last, is at the top.", 2),
@@ -821,9 +824,9 @@ QUEUE_DIAGNOSTIC = [
                ("C", "The front element"), ("D", "All elements at once")],
               "C", "Dequeue removes the front element, which is the oldest element in a FIFO queue.", 1),
     _question("qu_d4", "queue_front_rear", "In queue [5, 8, 12], which values are front and rear?",
-              [("A", "Front is 12, rear is 5"), ("B", "Front is 5, rear is 12"),
-               ("C", "Front is 8, rear is 12"), ("D", "Front is 5, rear is 8")],
-              "B", "The front is the first element (5), and the rear is the last element (12).", 2),
+              [("A", "Front is 12, rear is 5"), ("B", "Front is 5, rear is 8"),
+               ("C", "Front is 8, rear is 12"), ("D", "Front is 5, rear is 12")],
+              "D", "The front is the first element (5), and the rear is the last element (12).", 2),
     _question("qu_d5", "queue_fifo", "Enqueue 1, 2, 3 in order, then dequeue once. What is returned?",
               [("A", "1"), ("B", "2"), ("C", "3"), ("D", "Nothing is returned")],
               "A", "Queues remove the earliest inserted element first, so 1 is dequeued.", 2),
@@ -832,8 +835,8 @@ QUEUE_DIAGNOSTIC = [
                ("C", "Accessing array elements by index"), ("D", "Sorting numbers in place")],
               "B", "Print jobs should be handled first-come, first-served, which matches FIFO behavior.", 2),
     _question("qu_d7", "queue_dequeue", "After dequeuing once from [4, 7, 9], what is the new front?",
-              [("A", "4"), ("B", "7"), ("C", "9"), ("D", "The queue has no front")],
-              "B", "Dequeue removes 4 from the front, so 7 becomes the new front element.", 3),
+              [("A", "4"), ("B", "The queue has no front"), ("C", "9"), ("D", "7")],
+              "D", "Dequeue removes 4 from the front, so 7 becomes the new front element.", 3),
     _question("qu_d8", "queue_front_rear", "A queue has one element, 42. Which statement is correct?",
               [("A", "Front is 42, rear is empty"), ("B", "Rear is 42, front is empty"),
                ("C", "Front and rear both refer to 42"), ("D", "A one-element queue has no rear")],
@@ -846,30 +849,30 @@ QUEUE_PRACTICE = [
                ("C", "Random order"), ("D", "Alphabetical order")],
               "B", "A queue removes elements in FIFO order: the earliest inserted leaves first.", 1),
     _question("qu_p2", "queue_enqueue", "Starting with an empty queue, you enqueue 5 then 8. Which is at the rear?",
-              [("A", "5"), ("B", "8"), ("C", "Both 5 and 8"), ("D", "Neither, the queue is empty")],
-              "B", "Each enqueue adds at the rear, so after enqueuing 5 then 8, 8 is at the rear.", 1),
+              [("A", "8"), ("B", "5"), ("C", "Both 5 and 8"), ("D", "Neither, the queue is empty")],
+              "A", "Each enqueue adds at the rear, so after enqueuing 5 then 8, 8 is at the rear.", 1),
     _question("qu_p3", "queue_dequeue", "Dequeuing from [A, B, C] returns which value?",
               [("A", "A"), ("B", "B"), ("C", "C"), ("D", "B and C")],
               "A", "Dequeue removes the front element; in [A, B, C], A is at the front.", 1),
     _question("qu_p4", "queue_front_rear", "Which operation happens at the front of a queue?",
-              [("A", "Enqueue"), ("B", "Dequeue"), ("C", "Sorting"), ("D", "Copying the whole queue")],
-              "B", "Dequeue removes elements from the front, while enqueue adds elements at the rear.", 2),
+              [("A", "Enqueue"), ("B", "Copying the whole queue"), ("C", "Sorting"), ("D", "Dequeue")],
+              "D", "Dequeue removes elements from the front, while enqueue adds elements at the rear.", 2),
     _question("qu_p5", "queue_applications", "Why is BFS commonly implemented with a queue?",
               [("A", "It needs last-discovered nodes first"), ("B", "It explores nodes in discovery order"),
                ("C", "It sorts nodes by value"), ("D", "It avoids visiting nodes")],
               "B", "BFS visits nodes in the order they are discovered, which matches FIFO queue behavior.", 2),
     _question("qu_p6", "queue_fifo", "Enqueue 10, 20, 30, dequeue once, enqueue 40. What is the queue?",
-              [("A", "[10, 20, 30, 40]"), ("B", "[20, 30, 40]"),
-               ("C", "[40, 20, 30]"), ("D", "[10, 20, 40]")],
-              "B", "10 is dequeued from the front, then 40 is enqueued at the rear, giving [20, 30, 40].", 3),
+              [("A", "[10, 20, 30, 40]"), ("B", "[10, 20, 40]"),
+               ("C", "[40, 20, 30]"), ("D", "[20, 30, 40]")],
+              "D", "10 is dequeued from the front, then 40 is enqueued at the rear, giving [20, 30, 40].", 3),
     _question("qu_p7", "queue_enqueue", "After enqueueing 9 into [3, 6], which statement is true?",
               [("A", "9 becomes the front element"), ("B", "3 is removed from the queue"),
                ("C", "9 becomes the rear element"), ("D", "The queue becomes [9, 3, 6]")],
               "C", "Enqueue adds the new element at the rear, so the queue becomes [3, 6, 9].", 2),
     _question("qu_p8", "queue_applications", "A call center answers callers in the order they arrive. What structure fits best?",
-              [("A", "Stack, because the last caller waits least"), ("B", "Queue, because first callers are answered first"),
-               ("C", "Tree, because callers have branches"), ("D", "Graph, because calls are random")],
-              "B", "A call center is first-come, first-served, so a queue's FIFO behavior is appropriate.", 3),
+              [("A", "Stack, because the last caller waits least"), ("B", "Tree, because callers have branches"),
+               ("C", "Queue, because first callers are answered first"), ("D", "Graph, because calls are random")],
+              "C", "A call center is first-come, first-served, so a queue's FIFO behavior is appropriate.", 3),
 ]
 
 
@@ -977,71 +980,71 @@ SS_CONCEPTS = {
 
 SS_DIAGNOSTIC = [
     _question("ss_d1", "ss_linear", "How does linear search find a target value?",
-              [("A", "By checking each element in order"), ("B", "By jumping to the middle element first"),
+              [("A", "By jumping to the middle element first"), ("B", "By checking each element in order"),
                ("C", "By sorting the list before searching"), ("D", "By swapping adjacent elements")],
-              "A", "Linear search scans elements one by one until it finds the target or reaches the end.", 1),
+              "B", "Linear search scans elements one by one until it finds the target or reaches the end.", 1),
     _question("ss_d2", "ss_binary", "What must be true before using binary search?",
               [("A", "The list must be sorted"), ("B", "The list must contain only even numbers"),
                ("C", "The list must be unsorted"), ("D", "The list must have duplicate values")],
               "A", "Binary search relies on order; it only works correctly when the input list is sorted.", 1),
     _question("ss_d3", "ss_bubble", "What does bubble sort do during each pass?",
-              [("A", "Compares adjacent elements and swaps if out of order"),
+              [("A", "Checks only the middle element"),
                ("B", "Selects the minimum element from the whole list"),
-               ("C", "Splits the list into two sorted halves"), ("D", "Checks only the middle element")],
-              "A", "Bubble sort repeatedly compares adjacent pairs and swaps them when they are in the wrong order.", 1),
+               ("C", "Splits the list into two sorted halves"), ("D", "Compares adjacent elements and swaps if out of order")],
+              "D", "Bubble sort repeatedly compares adjacent pairs and swaps them when they are in the wrong order.", 1),
     _question("ss_d4", "ss_selection", "What does selection sort select in each pass?",
-              [("A", "The minimum element in the unsorted portion"), ("B", "The first adjacent pair to swap"),
-               ("C", "The middle element of the list"), ("D", "A random element to move")],
-              "A", "Selection sort finds the minimum value in the unsorted portion and places it in the next sorted position.", 1),
+              [("A", "The middle element of the list"), ("B", "The first adjacent pair to swap"),
+               ("C", "The minimum element in the unsorted portion"), ("D", "A random element to move")],
+              "C", "Selection sort finds the minimum value in the unsorted portion and places it in the next sorted position.", 1),
     _question("ss_d5", "ss_complexity", "Which has better worst-case time complexity on a sorted list?",
               [("A", "Binary search, O(log n)"), ("B", "Linear search, O(log n)"),
                ("C", "Binary search, O(n^2)"), ("D", "Linear search, O(1)")],
               "A", "Binary search halves the search range, giving O(log n), which is better than linear search's O(n).", 2),
     _question("ss_d6", "ss_binary", "In binary search, if the target is larger than the middle element, what happens next?",
-              [("A", "Search the right half"), ("B", "Search the left half"),
-               ("C", "Swap the middle with the target"), ("D", "Restart from the first element")],
-              "A", "In a sorted list, values larger than the middle can only be in the right half.", 2),
+              [("A", "Restart from the first element"), ("B", "Search the left half"),
+               ("C", "Swap the middle with the target"), ("D", "Search the right half")],
+              "D", "In a sorted list, values larger than the middle can only be in the right half.", 2),
     _question("ss_d7", "ss_bubble", "After one complete bubble sort pass, where is the largest unsorted element?",
-              [("A", "In its correct position at the end of that pass"), ("B", "Always at index 0"),
+              [("A", "Always at index 0"), ("B", "In its correct position at the end of that pass"),
                ("C", "In the middle of the list"), ("D", "It is removed from the list")],
-              "A", "Each bubble sort pass swaps adjacent out-of-order elements, moving the largest unsorted value to the end.", 2),
+              "B", "Each bubble sort pass swaps adjacent out-of-order elements, moving the largest unsorted value to the end.", 2),
     _question("ss_d8", "ss_selection", "How many swaps does selection sort typically make per pass?",
-              [("A", "One swap to place the minimum"), ("B", "One swap for every comparison"),
-               ("C", "No swaps at all"), ("D", "Two swaps for every element")],
-              "A", "Selection sort identifies the minimum in the unsorted portion, then makes one swap to place it correctly.", 3),
+              [("A", "No swaps at all"), ("B", "One swap for every comparison"),
+               ("C", "One swap to place the minimum"), ("D", "Two swaps for every element")],
+              "C", "Selection sort identifies the minimum in the unsorted portion, then makes one swap to place it correctly.", 3),
 ]
 
 SS_PRACTICE = [
     _question("ss_p1", "ss_linear", "When does linear search stop early?",
-              [("A", "When it finds the target value"), ("B", "When it reaches the middle element"),
-               ("C", "Only after checking every element"), ("D", "When the list is sorted")],
-              "A", "Linear search can stop as soon as it finds the target; otherwise it continues to the end.", 1),
+              [("A", "Only after checking every element"), ("B", "When it reaches the middle element"),
+               ("C", "When it finds the target value"), ("D", "When the list is sorted")],
+              "C", "Linear search can stop as soon as it finds the target; otherwise it continues to the end.", 1),
     _question("ss_p2", "ss_binary", "Why can't binary search be used reliably on an unsorted list?",
               [("A", "Halving depends on the list being ordered"), ("B", "It requires swapping adjacent elements"),
                ("C", "It can only search for the minimum value"), ("D", "It always starts at the last element")],
               "A", "Binary search discards half the list based on order; if the list is unsorted, that decision can be wrong.", 1),
     _question("ss_p3", "ss_bubble", "What indicates that bubble sort can finish early?",
-              [("A", "A pass with no swaps"), ("B", "A pass with exactly one comparison"),
+              [("A", "A pass with exactly one comparison"), ("B", "A pass with no swaps"),
                ("C", "The minimum element is at the end"), ("D", "The list length is odd")],
-              "A", "If a complete pass makes no swaps, adjacent elements are already in order and the list is sorted.", 2),
+              "B", "If a complete pass makes no swaps, adjacent elements are already in order and the list is sorted.", 2),
     _question("ss_p4", "ss_selection", "In selection sort, where is the selected minimum placed?",
-              [("A", "At the current position of the sorted portion"), ("B", "At the end of the list always"),
-               ("C", "At the middle index"), ("D", "In a separate output list only")],
-              "A", "After finding the minimum in the unsorted portion, selection sort swaps it into the current front position.", 2),
+              [("A", "In a separate output list only"), ("B", "At the end of the list always"),
+               ("C", "At the middle index"), ("D", "At the current position of the sorted portion")],
+              "D", "After finding the minimum in the unsorted portion, selection sort swaps it into the current front position.", 2),
     _question("ss_p5", "ss_complexity", "Which algorithm is typically O(n^2) in the worst case?",
               [("A", "Bubble sort"), ("B", "Binary search"), ("C", "Linear search"), ("D", "Checking one element")],
               "A", "Bubble sort uses repeated passes with adjacent comparisons, giving worst-case O(n^2) growth.", 2),
     _question("ss_p6", "ss_linear", "What is the worst case for linear search on a list of n elements?",
-              [("A", "It checks all n elements"), ("B", "It checks only 1 element"),
+              [("A", "It checks only 1 element"), ("B", "It checks all n elements"),
                ("C", "It checks log n elements"), ("D", "It checks n^2 elements")],
-              "A", "If the target is absent or last, linear search must compare against every element: O(n).", 2),
+              "B", "If the target is absent or last, linear search must compare against every element: O(n).", 2),
     _question("ss_p7", "ss_binary", "For [2, 4, 6, 8, 10], searching for 8 checks which middle first?",
-              [("A", "6 at index 2"), ("B", "8 at index 3"), ("C", "2 at index 0"), ("D", "10 at index 4")],
-              "A", "With lo=0 and hi=4, mid is 2, so binary search compares target 8 with middle value 6 first.", 3),
+              [("A", "10 at index 4"), ("B", "8 at index 3"), ("C", "2 at index 0"), ("D", "6 at index 2")],
+              "D", "With lo=0 and hi=4, mid is 2, so binary search compares target 8 with middle value 6 first.", 3),
     _question("ss_p8", "ss_complexity", "For a large sorted list, why is binary search preferred over linear search?",
-              [("A", "It reduces comparisons by halving the range"), ("B", "It works on unsorted data too"),
-               ("C", "It sorts the list while searching"), ("D", "It always checks every element once")],
-              "A", "Binary search's O(log n) behavior means far fewer comparisons than linear search's O(n) on large sorted lists.", 3),
+              [("A", "It sorts the list while searching"), ("B", "It works on unsorted data too"),
+               ("C", "It reduces comparisons by halving the range"), ("D", "It always checks every element once")],
+              "C", "Binary search's O(log n) behavior means far fewer comparisons than linear search's O(n) on large sorted lists.", 3),
 ]
 
 
@@ -1335,30 +1338,38 @@ def build_recommendations(weak_concepts, topic=DEFAULT_TOPIC):
 
 
 def select_practice_questions(weak_concepts, concept_accuracy=None, limit=6, topic=DEFAULT_TOPIC):
-    """Select practice using a deterministic difficulty rule.
+    """Select practice using a deterministic, coverage-first difficulty rule.
 
     - accuracy < 0.50 -> start with difficulty 1 (rebuild the idea)
     - 0.50 <= accuracy < threshold -> start with difficulty 2 (apply the idea)
     - no weak concepts -> mixed review, easiest question from each concept
-    Up to two questions are taken per weak concept. Unrelated concepts are only
-    added when there are no weak concepts (mixed review).
+
+    Every eligible weak concept receives one question before any concept gets a
+    second one. The effective limit is raised to the number of eligible weak
+    concepts, capped at MAX_PRACTICE_QUESTIONS, so coverage is not silently
+    lost. Unrelated concepts are only added when there are no weak concepts.
     """
     concept_accuracy = concept_accuracy or {}
     concepts = topic_concepts(topic)
     names = topic_category_names(topic)
     bank = question_bank("practice", topic)
     weak_concepts = [c for c in weak_concepts if c in concepts]
+    eligible_weak = [c for c in weak_concepts if any(q["category"] == c for q in bank)]
+    effective_limit = limit
+    if eligible_weak:
+        effective_limit = min(max(limit, len(eligible_weak)), MAX_PRACTICE_QUESTIONS)
     selected = []
     seen = set()
 
     def add(question, reason):
-        if question["id"] in seen or len(selected) >= limit:
+        if question["id"] in seen or len(selected) >= effective_limit:
             return
         seen.add(question["id"])
         selected.append(public_question(question, reason, topic=topic))
 
     if weak_concepts:
-        for concept in weak_concepts:
+        planned = []
+        for concept in eligible_weak:
             accuracy = concept_accuracy.get(concept)
             if accuracy is None:
                 start_difficulty = 2
@@ -1368,8 +1379,16 @@ def select_practice_questions(weak_concepts, concept_accuracy=None, limit=6, top
                 start_difficulty = 2
             candidates = [q for q in bank if q["category"] == concept]
             ordered = sorted(candidates, key=lambda q: (abs(q["difficulty"] - start_difficulty), q["difficulty"], q["id"]))
-            for question in ordered[:2]:
-                add(question, "Weak concept: %s (starting at difficulty %d)" % (names[concept], start_difficulty))
+            reason = "Weak concept: %s (starting at difficulty %d)" % (names[concept], start_difficulty)
+            planned.append((ordered, reason))
+
+        # Pass 1: guarantee one question per eligible weak concept.
+        for ordered, reason in planned:
+            add(ordered[0], reason)
+        # Pass 2: spend any remaining slots on second questions.
+        for ordered, reason in planned:
+            for question in ordered[1:2]:
+                add(question, reason)
     else:
         for concept in concepts:
             candidates = sorted(
@@ -1381,12 +1400,12 @@ def select_practice_questions(weak_concepts, concept_accuracy=None, limit=6, top
 
     # Top-up is only used for a mixed review. A weak-concept set stays focused:
     # adding unrelated questions would dilute the intervention.
-    if not weak_concepts and len(selected) < limit:
+    if not weak_concepts and len(selected) < effective_limit:
         ordered_rest = sorted(bank, key=lambda q: (q["difficulty"], q["id"]))
         for question in ordered_rest:
             add(question, "Top-up review")
 
-    return selected[:limit]
+    return selected[:effective_limit]
 
 
 def calculate_progress(attempts, topic=DEFAULT_TOPIC):
@@ -1471,3 +1490,289 @@ def topic_summaries(attempts):
             "comparison": summary["comparison"],
         })
     return summaries
+
+
+# ---------------------------------------------------------------------------
+# Phase: three selectable personalized learning approaches (rule-based; no ML)
+# ---------------------------------------------------------------------------
+
+LEARNING_APPROACHES = {
+    "concept": {
+        "key": "concept",
+        "name": "Visual Learning",
+        "short": "Visual",
+        "explanation": (
+            "Learn through visual explanations. Diagrams, analogies and visual "
+            "representations show how each concept works, with key takeaways and a "
+            "quick understanding check."
+        ),
+        "experience": (
+            "Diagram-first walkthrough; weak concepts first; real-world analogy; "
+            "worked example; key takeaways; understanding-check question. Rule-based, "
+            "no trained ML."
+        ),
+        "cta": "Start Visual Learning",
+    },
+    "example": {
+        "key": "example",
+        "name": "Step-by-Step Learning",
+        "short": "Steps",
+        "explanation": (
+            "Learn progressively from fundamentals to application. What the concept is, "
+            "why it is needed, how it works, terminology, step-by-step explanation, "
+            "syntax or algorithm, worked example, common mistakes and complexity."
+        ),
+        "experience": (
+            "Structured lesson per concept; weak concepts first; what/why/how; syntax; "
+            "worked example; common mistakes; time/space complexity; knowledge-check "
+            "questions. Rule-based, no trained ML."
+        ),
+        "cta": "Start Step-by-Step Learning",
+    },
+    "practice": {
+        "key": "practice",
+        "name": "Dry-Run / Practical Learning",
+        "short": "Dry-Run",
+        "explanation": (
+            "Learn by tracing program execution. Code example, initial state, "
+            "step-by-step execution, variable and memory-state changes, intermediate "
+            "outputs, final output, execution trace table, a predict-the-next-step "
+            "question, and a practice challenge."
+        ),
+        "experience": (
+            "Code trace per concept; weak concepts first; initial state; execution steps; "
+            "variable changes; trace table; predict-next question; practice challenge with "
+            "solution. Rule-based, no trained ML."
+        ),
+        "cta": "Start Dry-Run / Practical Learning",
+    },
+}
+
+LEARNING_APPROACH_KEYS = tuple(LEARNING_APPROACHES.keys())
+
+
+def list_learning_approaches():
+    """Return the three learning approaches (safe, ordered)."""
+    return [dict(info) for info in LEARNING_APPROACHES.values()]
+
+
+def validate_approach(approach):
+    """Backend validation; reject invalid approach identifiers (exact match).
+
+    Strict: identifier must be exactly one of LEARNING_APPROACH_KEYS; no case or
+    whitespace normalisation, so invalid identifiers cannot slip through.
+    """
+    if not isinstance(approach, str) or approach not in LEARNING_APPROACHES:
+        raise ValidationError(
+            "Invalid learning approach. Choose one of: " + ", ".join(LEARNING_APPROACH_KEYS) + "."
+        )
+    return approach
+
+
+def _accuracy(accuracy_map, concept):
+    try:
+        v = accuracy_map.get(concept)
+        return float(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _order_concepts(weak_concepts, topic, accuracy_map):
+    concepts = topic_concepts(topic)
+    weak = [c for c in weak_concepts if c in concepts]
+    weak_set = set(weak)
+    ordered = []
+    # weak concepts first, weakest (lowest accuracy) first
+    for c in sorted(weak, key=lambda c: ((_accuracy(accuracy_map, c) if _accuracy(accuracy_map, c) is not None else 0.0), c)):
+        ordered.append(c)
+    # then remaining concepts (not weak); proficient concepts later = 'more challenging'
+    rest = [c for c in concepts if c not in weak_set]
+    rest.sort(key=lambda c: (-(_accuracy(accuracy_map, c) if _accuracy(accuracy_map, c) is not None else 0.5), c))
+    ordered.extend(rest)
+    return ordered, weak_set
+
+
+def _concept_view(concept, name, weak, accuracy):
+    return {
+        "category": concept,
+        "name": name,
+        "weak": bool(weak),
+        "accuracy": accuracy,
+        "proficient": (accuracy is not None and accuracy >= PROFICIENCY_THRESHOLD),
+    }
+
+
+def build_learning_path(approach, weak_concepts, topic=DEFAULT_TOPIC, concept_accuracy=None):
+    """Personalized, genuinely-different learning content per approach.
+
+    Uses ONLY real concept data from the topic registry plus the curated
+    educational content in learning_content.py. Weak concepts (from the
+    learner's actual diagnostic) come first. No invented facts/results.
+    Deterministic. Rule-based; no ML.
+    """
+    approach = validate_approach(approach)
+    topic = _resolve_topic_name(topic)
+    accuracy_map = concept_accuracy or {}
+    concepts = topic_concepts(topic)
+    names = topic_category_names(topic)
+    ordered, weak_set = _order_concepts(weak_concepts or [], topic, accuracy_map)
+    info = LEARNING_APPROACHES[approach]
+
+    base = {
+        "approach": approach,
+        "approach_name": info["name"],
+        "title": info["name"],
+        "topic": topic,
+        "topic_name": topic_name(topic),
+        "weak_areas": [c for c in ordered if c in weak_set],
+        "weak_area_names": [names.get(c, c) for c in ordered if c in weak_set],
+        "rule_based": True,
+        "trained_ml": False,
+    }
+
+    # ------------------------------------------------------------------
+    # Approach 1: Visual Learning (key "concept") — diagrams, analogies,
+    # visual explanations, key takeaways, understanding check.
+    # ------------------------------------------------------------------
+    if approach == "concept":
+        items = []
+        for idx, c in enumerate(ordered):
+            content = concepts[c]
+            acc = _accuracy(accuracy_map, c)
+            rich = learning_content.get_approach_content(topic, "concept", c) or {}
+            cv = _concept_view(c, content["name"], c in weak_set, acc)
+            items.append({
+                **cv,
+                "step": idx + 1,
+                "total_steps": len(ordered),
+                "title": rich.get("title", content["name"]),
+                "objective": rich.get("objective", ""),
+                "diagram_type": rich.get("diagram_type"),
+                "visual_description": rich.get("visual_description", ""),
+                "analogy": rich.get("analogy", ""),
+                "worked_example": rich.get("worked_example", content.get("example_text", "")),
+                "key_takeaways": list(rich.get("key_takeaways", [])),
+                "understanding_check": rich.get("understanding_check"),
+                "summary": content.get("summary", ""),
+                "explanation": content["explanation"],
+                "simple_explanation": content.get("summary") or content["explanation"],
+                "key_terms": list(content.get("key_terms", [])),
+                "checklist": list(content.get("checklist", [])),
+                "example_text": content.get("example_text", ""),
+                "practice": content.get("practice", ""),
+                "extra_focus": bool(c in weak_set),
+            })
+        base.update({
+            "kind": "concept",
+            "instruction": (
+                "Study each concept through its diagram and analogy, then answer the "
+                "understanding check. Weak concepts are shown first."
+            ),
+            "concepts": items,
+            "step_count": len(items),
+        })
+        return base
+
+    # ------------------------------------------------------------------
+    # Approach 2: Step-by-Step Learning (key "example") — what/why/how,
+    # terminology, steps, syntax, worked example, common mistakes, complexity.
+    # ------------------------------------------------------------------
+    if approach == "example":
+        items = []
+        for c in ordered:
+            content = concepts[c]
+            acc = _accuracy(accuracy_map, c)
+            rich = learning_content.get_approach_content(topic, "example", c) or {}
+            cv = _concept_view(c, content["name"], c in weak_set, acc)
+            items.append({
+                **cv,
+                "title": rich.get("title", content["name"]),
+                "what_is": rich.get("what_is", content.get("summary", "")),
+                "why_needed": rich.get("why_needed", ""),
+                "how_it_works": rich.get("how_it_works", ""),
+                "terminology": list(rich.get("terminology", content.get("key_terms", []))),
+                "steps": list(rich.get("steps", [])),
+                "syntax_or_algorithm": rich.get(
+                    "syntax_or_algorithm", content.get("example_code", "")
+                ),
+                "worked_example": rich.get("worked_example", content.get("example_text", "")),
+                "common_mistakes": list(rich.get("common_mistakes", [])),
+                "complexity": rich.get("complexity", ""),
+                "knowledge_check": list(rich.get("knowledge_check", [])),
+                "checklist": list(content.get("checklist", [])),
+                "example_code": content.get("example_code", ""),
+                "example_text": content.get("example_text", ""),
+            })
+        base.update({
+            "kind": "example",
+            "instruction": (
+                "Read what/why/how, follow the step-by-step explanation, review the syntax "
+                "and worked example, then answer the knowledge-check questions."
+            ),
+            "concepts": items,
+            "concept_count": len(items),
+        })
+        return base
+
+    # ------------------------------------------------------------------
+    # Approach 3: Dry-Run / Practical Learning (key "practice") — code
+    # execution tracing, variable/memory state, trace table, predict-next,
+    # practice challenge.
+    # ------------------------------------------------------------------
+    concept_acc = {}
+    for c in ordered:
+        a = _accuracy(accuracy_map, c)
+        if a is not None:
+            concept_acc[c] = a
+    weak_list = [c for c in ordered if c in weak_set]
+    items = []
+    for c in ordered:
+        content = concepts[c]
+        acc = _accuracy(accuracy_map, c)
+        rich = learning_content.get_approach_content(topic, "practice", c) or {}
+        cv = _concept_view(c, content["name"], c in weak_set, acc)
+        items.append({
+            **cv,
+            "title": rich.get("title", content["name"]),
+            "code_example": rich.get("code_example", content.get("example_code", "")),
+            "initial_state": rich.get("initial_state", ""),
+            "execution_steps": list(rich.get("execution_steps", [])),
+            "variable_changes": list(rich.get("variable_changes", [])),
+            "intermediate_outputs": list(rich.get("intermediate_outputs", [])),
+            "final_output": rich.get("final_output", ""),
+            "trace_table": list(rich.get("trace_table", [])),
+            "predict_next": rich.get("predict_next"),
+            "practice_challenge": rich.get("practice_challenge"),
+            "example_code": content.get("example_code", ""),
+        })
+    # Preserve adaptive practice questions alongside dry-run content so learners
+    # can continue to targeted practice after the lesson.
+    selected = select_practice_questions(weak_list, concept_acc, topic=topic)
+    qs = [public_question(q, "Dry-Run / Practical Learning", topic=topic) for q in selected]
+    base.update({
+        "kind": "practice",
+        "instruction": (
+            "Trace the code step by step, watch variable and memory changes, answer the "
+            "predict-next question, then try the practice challenge. Continue to targeted "
+            "practice when ready."
+        ),
+        "concepts": items,
+        "concept_count": len(items),
+        "practice_questions": qs,
+        "question_ids": [q["id"] for q in qs],
+        "start_difficulty": 1,
+        "feedback_endpoint": "/api/check",
+        "submit_endpoint": "/api/submit",
+        "check_answer_rule": (
+            "Immediate feedback incl. correct answer + explanation; no graded key revealed "
+            "before checking."
+        ),
+    })
+    return base
+
+
+def _resolve_topic_name(topic):
+    key = str(topic or "").strip().lower()
+    if key in TOPICS:
+        return key
+    return DEFAULT_TOPIC

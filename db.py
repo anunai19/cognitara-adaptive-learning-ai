@@ -171,6 +171,21 @@ def initialize_database():
                 value TEXT NOT NULL
             )
         """)
+        # --- Phase: learning-approach selection. Additive only; existing tables
+        # and rows untouched. One row per (student, topic, assessment) so
+        # navigating back / refreshing cannot create duplicate selections.
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS learning_selections (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student TEXT NOT NULL,
+                topic TEXT NOT NULL DEFAULT 'recursion',
+                approach TEXT NOT NULL,
+                assessment_id TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(student, topic, assessment_id)
+            )
+        """)
 
         # --- Multi-topic migration: additive only. Existing rows default to
         # Recursion, so every pre-existing attempt stays exactly where it was.
@@ -199,6 +214,23 @@ def initialize_database():
         db.execute("""
             CREATE INDEX IF NOT EXISTS idx_attempts_signature
             ON attempts (student, topic, stage, answer_signature, created_at)
+        """)
+        # --- Learning-activity progress for Concept/Example approaches.
+        # Additive only; existing tables/rows untouched. Idempotent per item.
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS learning_progress (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student TEXT NOT NULL,
+                topic TEXT NOT NULL DEFAULT 'recursion',
+                approach TEXT NOT NULL,
+                assessment_id TEXT,
+                concept TEXT,
+                item_key TEXT,
+                status TEXT NOT NULL DEFAULT 'completed',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(student, topic, approach, item_key)
+            )
         """)
 
         if not _has_marker(db, "legacy_backfilled"):
@@ -406,3 +438,92 @@ def fetch_students():
     with db_session() as db:
         rows = db.execute("SELECT name, created_at FROM students ORDER BY id").fetchall()
     return [dict(row) for row in rows]
+
+
+def save_learning_selection(student, topic, approach, assessment_id=None):
+    """Persist the chosen learning approach for a learner+topic+assessment.
+
+    Idempotent: INSERT OR REPLACE keyed by UNIQUE(student, topic, assessment_id),
+    so navigating backward or refreshing does not create duplicate records.
+    Does not touch any existing table. Approach validity is enforced by caller.
+    """
+    topic = topic or DEFAULT_TOPIC
+    aid = assessment_id or ""
+    now = timestamp()
+    with db_session() as db:
+        db.execute(
+            """INSERT OR REPLACE INTO learning_selections
+               (student, topic, approach, assessment_id, created_at, updated_at)
+               VALUES (?, ?, ?, ?, COALESCE(
+                   (SELECT created_at FROM learning_selections
+                    WHERE student=? AND topic=? AND assessment_id=?), ?), ?)""",
+            (student, topic, approach, aid, student, topic, aid, now, now),
+        )
+    return fetch_latest_selection(student, topic, assessment_id=aid)
+
+
+def fetch_latest_selection(student, topic=DEFAULT_TOPIC, assessment_id=None):
+    topic = topic or DEFAULT_TOPIC
+    with db_session() as db:
+        if assessment_id is not None:
+            row = db.execute(
+                """SELECT * FROM learning_selections
+                   WHERE student=? AND topic=? AND assessment_id=?
+                   ORDER BY id DESC LIMIT 1""",
+                (student, topic, assessment_id or ""),
+            ).fetchone()
+        else:
+            row = db.execute(
+                """SELECT * FROM learning_selections
+                   WHERE student=? AND topic=?
+                   ORDER BY id DESC LIMIT 1""",
+                (student, topic),
+            ).fetchone()
+    return dict(row) if row else None
+
+
+def fetch_learning_selections(student, topic=None):
+    with db_session() as db:
+        if topic:
+            rows = db.execute(
+                "SELECT * FROM learning_selections WHERE student=? AND topic=? ORDER BY id",
+                (student, topic)).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT * FROM learning_selections WHERE student=? ORDER BY id", (student,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def save_learning_progress(student, topic, approach, concept=None, item_key=None, status="completed", assessment_id=None):
+    """Idempotent learning-activity progress. Additive table only.
+
+    One row per (student,topic,approach,item_key); INSERT OR REPLACE so refresh/
+    repeated clicks don't duplicate. Existing tables untouched. No scoring change.
+    """
+    with db_session() as db:
+        db.execute(
+            """INSERT OR REPLACE INTO learning_progress
+               (student, topic, approach, assessment_id, concept, item_key, status, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(
+                   (SELECT created_at FROM learning_progress
+                    WHERE student=? AND topic=? AND approach=? AND item_key=?), ?), ?)""",
+            (student, topic or DEFAULT_TOPIC, approach, assessment_id or "", concept or "",
+             item_key or "", status, student, topic or DEFAULT_TOPIC, approach, item_key or "",
+             timestamp(), timestamp()),
+        )
+    return fetch_learning_progress(student, topic, approach)
+
+
+def fetch_learning_progress(student, topic=DEFAULT_TOPIC, approach=None):
+    topic = topic or DEFAULT_TOPIC
+    with db_session() as db:
+        if approach:
+            rows = db.execute(
+                """SELECT * FROM learning_progress
+                   WHERE student=? AND topic=? AND approach=? ORDER BY id""",
+                (student, topic, approach)).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT * FROM learning_progress WHERE student=? AND topic=? ORDER BY id",
+                (student, topic)).fetchall()
+    return [dict(r) for r in rows]
