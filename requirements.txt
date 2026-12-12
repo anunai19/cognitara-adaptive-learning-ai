@@ -1,1 +1,5 @@
 ﻿Flask>=3.0,<4.0
+
+# Production WSGI server used by the Render start command (see render.yaml).
+# Skipped on Windows, where the existing local development commands are used.
+gunicorn>=23.0,<28.0; sys_platform != "win32"

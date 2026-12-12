@@ -101,6 +101,22 @@ MAX_CONTENT_LENGTH = int(os.environ.get("COGNITARA_MAX_CONTENT_LENGTH", str(1 * 
 MAX_NAME_LENGTH = 200
 MAX_ANSWERS = 500
 
+# Opt-in cross-origin support for an approved hosted front-end (e.g. Lovable).
+# Empty allowlist (default) keeps the existing same-origin-only behaviour and
+# emits no Access-Control-* headers at all. Only exact origins are ever echoed
+# back (never "*"), and credentials are allowed only for those origins.
+CORS_ALLOWED_ORIGINS = tuple(
+    origin.strip().rstrip("/")
+    for origin in os.environ.get("COGNITARA_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+)
+# Cross-site cookies (SameSite=None) are required for a genuinely cross-origin
+# front-end. They only take effect in production and always with Secure=True.
+CROSS_SITE_COOKIES = (
+    os.environ.get("COGNITARA_CROSS_SITE_COOKIES", "").strip().lower()
+    in ("1", "true", "yes", "on")
+)
+
 DEV_SECRET_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cognitara_dev_secret")
 
 app = Flask(
@@ -233,12 +249,22 @@ def enforce_secret_configuration() -> None:
 # ---------------------------------------------------------------------------
 
 app.secret_key = _resolve_secret_key()
+
+# SameSite=Lax is the safe default (same-origin front-end / proxy). Only an
+# explicitly configured production deployment that talks to an approved
+# cross-origin front-end may request SameSite=None; Secure is then enforced.
+_SESSION_SAMESITE = (
+    "None"
+    if (CROSS_SITE_COOKIES and _is_production() and not _is_testing())
+    else "Lax"
+)
+
 app.config.update(
     MAX_CONTENT_LENGTH=MAX_CONTENT_LENGTH,
     MAX_FORM_MEMORY_SIZE=MAX_CONTENT_LENGTH,
     MAX_FORM_PARTS=1000,
     SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SAMESITE=_SESSION_SAMESITE,
     SESSION_COOKIE_SECURE=_is_production() and not _is_testing(),
     CSRF_ENABLED=True,
     CSRF_FORCE_IN_TESTS=False,
@@ -324,6 +350,34 @@ def _csrf_protect():
             "csrf": "Reload and retry with a valid X-CSRF-Token.",
         }), 403
     return None
+
+
+@app.after_request
+def _apply_response_security_headers(response):
+    """Strict, opt-in CORS plus baseline production security headers.
+
+    * CORS: only an exact origin listed in COGNITARA_ALLOWED_ORIGINS is echoed
+      back (never a wildcard), with credentials enabled for it. When the
+      allowlist is empty nothing is added, so the current same-origin
+      behaviour and responses are unchanged.
+    * Security headers are added only in real production runs (never in tests
+      or local development), so they cannot affect existing behaviour.
+    """
+    origin = (request.headers.get("Origin") or "").rstrip("/")
+    if origin and origin in CORS_ALLOWED_ORIGINS:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-CSRF-Token, Accept"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+        response.headers["Access-Control-Max-Age"] = "600"
+        response.vary.add("Origin")
+
+    if _is_production() and not _is_testing():
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+
+    return response
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,81 @@
+# Render Blueprint for the COGNITARA Flask backend.
+#
+# This file deploys the existing Flask app unchanged behind Gunicorn.
+# It does NOT rebuild the backend, change the engine, questions, learning modes
+# or API contract.
+#
+# IMPORTANT — FREE PLAN PERSISTENCE:
+#   Render free web services have an EPHEMERAL filesystem and cannot attach a
+#   persistent disk. With the configuration below, the SQLite database lives at
+#   /tmp/cognitara.db and is recreated on every restart/deploy/spin-down.
+#   Real student data must NOT be relied on in this mode.
+#   For durable SQLite storage, use the paid variant documented at the bottom of
+#   this file (Starter instance + persistent disk). Do not enable it without
+#   explicit approval, because it incurs charges.
+
+services:
+  - type: web
+    name: cognitara
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 120 --graceful-timeout 30 --access-logfile - --error-logfile -
+    healthCheckPath: /api/health
+    envVars:
+      # Python version comes from the committed .python-version file (3.13).
+      - key: COGNITARA_ENV
+        value: production
+      - key: COGNITARA_DEBUG
+        value: "0"
+      # Generated once by Render and kept stable across deploys/restarts.
+      # Never printed, never committed.
+      - key: COGNITARA_SECRET_KEY
+        generateValue: true
+      # Ephemeral path on the free plan. See the warning above.
+      - key: COGNITARA_DB
+        value: /tmp/cognitara.db
+      - key: COGNITARA_DB_BUSY_TIMEOUT_MS
+        value: "30000"
+      - key: COGNITARA_MAX_CONTENT_LENGTH
+        value: "1048576"
+      # Leave empty for same-origin use (bundled UI or a server-side proxy).
+      # Comma-separated exact origins only, e.g.
+      #   https://my-project.lovable.app
+      - key: COGNITARA_ALLOWED_ORIGINS
+        value: ""
+      # Set to "1" only together with COGNITARA_ALLOWED_ORIGINS when the
+      # approved front-end is genuinely cross-origin.
+      - key: COGNITARA_CROSS_SITE_COOKIES
+        value: "0"
+
+# ---------------------------------------------------------------------------
+# PAID VARIANT — durable SQLite on a persistent disk (requires approval)
+# ---------------------------------------------------------------------------
+# Replace the web service block above with the version below to keep the
+# database across deploys. This uses a paid instance type (Starter, currently
+# about $7/month) plus the disk ($0.25/GB/month). It incurs charges, so it is
+# provided for review only and is NOT active.
+#
+#  - type: web
+#    name: cognitara
+#    runtime: python
+#    plan: starter
+#    region: singapore
+#    branch: main
+#    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+#    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 120 --graceful-timeout 30 --access-logfile - --error-logfile -
+#    healthCheckPath: /api/health
+#    disk:
+#      name: cognitara-data
+#      mountPath: /var/data
+#      sizeGB: 1
+#    envVars:
+#      - key: COGNITARA_DB
+#        value: /var/data/cognitara.db
+#      - key: COGNITARA_ENV
+#        value: production
+#      - key: COGNITARA_SECRET_KEY
+#        generateValue: true
