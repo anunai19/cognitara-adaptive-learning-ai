@@ -3,9 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="description" content="COGNITARA - a rule-based multi-topic adaptive learning intervention system.">
     <title>COGNITARA | Adaptive Learning Dashboard</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
 <div class="bg-texture" aria-hidden="true"></div>
@@ -48,7 +47,7 @@
             <div class="welcome-wrap">
                 <div class="welcome-card stitch-card">
                     <span class="chip chip-cyan"><span class="dot"></span>COGNITARA LEARNING SYSTEM</span>
-                    <h1 class="welcome-title">Your personal<br><span class="cyan">learning space.</span></h1>
+                    <h1 class="welcome-title" id="cognitara-3d-hero">Your personal<br><span class="cyan">learning space.</span></h1>
                     <p class="welcome-lead">Identify misconceptions across core computer-science topics, get explainable rule-based recommendations, and improve through adaptive practice.</p>
                     <div class="entry-panel">
                         <label class="field-label" for="entryName">STUDENT NAME</label>
@@ -58,9 +57,6 @@
                         </div>
                         <p class="entry-hint" id="entryHint">A new name creates a student record. An existing name restores saved progress.</p>
                     </div>
-                </div>
-                <div class="stitch-card hero-card welcome-hero-card">
-                    <div class="hero-3d-wrap"><div id="cognitara-3d-hero" class="hero-3d"></div></div>
                 </div>
             </div>
         </section>
@@ -118,7 +114,7 @@
             </section>
 
             <section class="dash-section">
-                <div class="section-head-row"><div class="section-title"><span class="sec-icon cyan">⌗</span><h3>Curriculum Topics</h3></div><span class="sec-note">6 Modules</span></div>
+                <div class="section-head-row"><div class="section-title"><span class="sec-icon">◷</span><h3>Curriculum Topics</h3></div><span class="sec-note">6 Modules</span></div>
                 <div class="topic-grid" id="topicSelector"></div>
             </section>
 
@@ -181,7 +177,6 @@
                         <button class="filter-button" data-filter="diagnostic" type="button">Diagnostic</button>
                         <button class="filter-button" data-filter="practice" type="button">Practice</button>
                     </div>
-                </div>
                 <div id="historyArea"><p class="loading">Loading your history...</p></div>
             </div>
         </section>
@@ -196,8 +191,8 @@
     </nav>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="{{ url_for('static', filename='stitch/three.min.js') }}"></script>
-<script src="{{ url_for('static', filename='stitch/hero.js') }}"></script>
-<script src="{{ url_for('static', filename='script.js') }}"></script>
+<script src="static/script.js"></script>
+<script src="static/stitch/three.min.js"></script>
+<script src="static/stitch/hero.js"></script>
 </body>
 </html>

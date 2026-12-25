@@ -1,0 +1,9 @@
+{
+  "framework": "other",
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://cognitara-lxut.onrender.com/api/$1"
+    }
+  ]
+}

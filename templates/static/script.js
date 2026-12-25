@@ -76,7 +76,7 @@ let csrfToken = null;
 
 async function ensureCsrfToken() {
     try {
-        const response = await fetch("/api/csrf-token", { headers: { "Accept": "application/json" } });
+        const response = await fetch("/api/csrf-token", { credentials: "include", headers: { "Accept": "application/json" } });
         const data = await response.json();
         if (data && data.csrf_token) csrfToken = data.csrf_token;
     } catch (error) { /* CSRF token will be retried on next state-changing call */ }
@@ -93,7 +93,7 @@ async function api(url, options = {}) {
     }
     let response;
     try {
-        response = await fetch(url, Object.assign({}, options, { headers }));
+        response = await fetch(url, Object.assign({}, options, { headers, credentials: "include" }));
     } catch (error) {
         throw new Error("Cannot reach the server. Make sure Flask is running.");
     }
@@ -1051,6 +1051,7 @@ async function checkServer() {
 checkServer();
 
 async function bootstrap() {
+    await checkBackendAvailability();
     await loadTopics();
     if (state.student) {
         showScreen("dashboard");
@@ -1060,6 +1061,77 @@ async function bootstrap() {
     }
 }
 bootstrap();
+
+// --- Backend availability & online resilience ---
+
+// Track backend status in state
+state.isBackendAvailable = false;
+state.backendCheckTimestamp = 0;
+
+// Check backend availability via /api/health
+async function checkBackendAvailability() {
+    try {
+        const r = await fetch("/api/health", { credentials: "include" });
+        state.isBackendAvailable = r.ok;
+        state.backendCheckTimestamp = Date.now();
+    } catch (e) {
+        state.isBackendAvailable = false;
+        state.backendCheckTimestamp = Date.now();
+    }
+}
+
+// Show offline banner when backend is unreachable (Render Free plan sleeping)
+function showBackendUnavailable() {
+    const existing = document.querySelector('.backend-status');
+    if (existing) existing.remove();
+
+    const statusDiv = document.createElement('div');
+    statusDiv.className = 'backend-status';
+    statusDiv.innerHTML = `
+        <div style="padding: 20px; background: #ffebee; border: 1px solid #ef9a9a; border-radius: 8; margin: 20px 0;">
+            <h4 style="margin-top: 0; color: #c62828;">Backend Service Unavailable</h4>
+            <p>The COGNITARA backend service is currently unreachable. This may be due to:</p>
+            <ul style="margin-bottom: 0;">
+                <li>The backend dyno is sleeping (Free plan)</li>
+                <li>Network connectivity issues</li>
+                <li>The backend is restarting</li>
+            </ul>
+            <p>Some features may not work until the backend is available.</p>
+            <button id="retryBackendBtn" style="margin-top: 10px; padding: 8px 16px;">Retry</button>
+        </div>
+    `;
+
+    const header = document.querySelector('header');
+    if (header && header.parentNode) {
+        header.parentNode.insertBefore(statusDiv, header.nextSibling);
+    } else if (document.body) {
+        document.body.insertBefore(statusDiv, document.body.firstChild);
+    }
+
+    const retryBtn = document.getElementById('retryBackendBtn');
+    if (retryBtn) {
+        retryBtn.addEventListener('click', async () => {
+            await checkBackendAvailability();
+            loadTopics();
+        });
+    }
+}
+
+// Hide offline banner
+function hideBackendUnavailable() {
+    const existing = document.querySelector('.backend-status');
+    if (existing) existing.remove();
+    state.isBackendAvailable = true;
+}
+
+// Initial backend check and periodic health check (every 30 min to detect Render sleep)
+state.backendCheckTimestamp = Date.now();
+setInterval(async () => {
+    const now = Date.now();
+    if (now - state.backendCheckTimestamp > 60000) {
+        await checkBackendAvailability();
+    }
+}, 60000);
 
 
 /* ---------- Three selectable personalized learning approaches ---------- */
