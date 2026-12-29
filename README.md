@@ -561,3 +561,5 @@ Existing `COGNITARA_*` environment variables are preserved.
   configuration; **no real external network requests**; original DB untouched.
 * No unexpected-change / data-loss risk was introduced; original `cognitara.db`
   verified byte-identical before/after.
+
+Live app: https://cognitara-lovable.vercel.app/
