@@ -54,12 +54,23 @@ def verify_google_id_token(id_token, verify_func=None, audience=None):
         client_id = _client_id()
     if not client_id:
         raise GoogleAuthConfigError("GOOGLE_CLIENT_ID is not configured on the server.")
-    if verify_func is None:
-        from google.oauth2 import id_token as _id_token
-
-        verify_func = _id_token.verify_oauth2_token
     try:
-        claims = verify_func(id_token, audience=client_id, issuer=GOOGLE_ISSUER)
+        if verify_func is None:
+            from google.auth.transport import requests as _google_requests
+            from google.oauth2 import id_token as _id_token
+
+            claims = _id_token.verify_oauth2_token(
+                id_token,
+                _google_requests.Request(),
+                audience=client_id,
+                clock_skew_in_seconds=10,
+            )
+            if claims.get("iss") not in (GOOGLE_ISSUER, "accounts.google.com"):
+                raise GoogleAuthError("Google ID token has an invalid issuer.")
+        else:
+            claims = verify_func(id_token, audience=client_id, issuer=GOOGLE_ISSUER)
+    except GoogleAuthError:
+        raise
     except Exception as exc:
         raise GoogleAuthError("Invalid Google ID token.") from exc
     if not isinstance(claims, dict):

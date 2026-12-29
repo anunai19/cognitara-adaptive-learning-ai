@@ -2,6 +2,7 @@
 
 # Google ID token verification (google-auth library; see google_auth.py).
 google-auth>=2.0.0
+requests>=2.32.0
 
 # Production WSGI server used by the Render start command (see render.yaml).
 # Skipped on Windows, where the existing local development commands are used.
