@@ -128,6 +128,16 @@ def initialize_database():
                 created_at TEXT NOT NULL
             )
         """)
+        # --- Google identity (additive). Existing rows keep name identity;
+        # google_sub is unique and NULL for legacy rows. No existing table
+        # or row is dropped or recreated.
+        _ensure_column(db, "students", "google_sub", "TEXT")
+        _ensure_column(db, "students", "google_email", "TEXT")
+        _ensure_column(db, "students", "google_picture", "TEXT")
+        _ensure_column(db, "students", "last_login", "TEXT")
+        db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_students_google_sub ON students (google_sub)"
+        )
         db.execute("""
             CREATE TABLE IF NOT EXISTS question_results (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -278,6 +288,80 @@ def upsert_student(name):
         db.execute(
             "INSERT OR IGNORE INTO students (name, created_at) VALUES (?, ?)",
             (name, timestamp()),
+        )
+
+
+def fetch_student_by_name(name):
+    with db_session() as db:
+        row = db.execute("SELECT * FROM students WHERE name = ? LIMIT 1", (name,)).fetchone()
+        return dict(row) if row else None
+
+
+def fetch_student_by_google_sub(google_sub):
+    with db_session() as db:
+        row = db.execute(
+            "SELECT * FROM students WHERE google_sub = ? LIMIT 1", (google_sub,)
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def _unique_student_name(db, base):
+    """Return a display name based on ``base`` that is not already taken."""
+    candidate = base
+    suffix = 1
+    while db.execute("SELECT 1 FROM students WHERE name = ?", (candidate,)).fetchone():
+        suffix += 1
+        candidate = "%s (%d)" % (base, suffix)
+    return candidate
+
+
+def upsert_google_student(google_sub, email=None, name=None, picture=None):
+    """Find or create the student record for a verified Google identity.
+
+    ``google_sub`` (Google subject) is the stable identity key. A Google
+    sign-in either signs in to the existing record for that subject or
+    creates a NEW student record. Existing name-based (legacy) records are
+    never merged with a Google account by name or email, so historical
+    records are never silently reassigned.
+    """
+    if not isinstance(google_sub, str) or not google_sub.strip():
+        raise ValueError("google_sub must be a non-empty string.")
+    google_sub = google_sub.strip()
+    email = (email or "").strip() if isinstance(email, str) else ""
+    name = (name or "").strip() if isinstance(name, str) else ""
+    picture = (picture or "").strip() if isinstance(picture, str) else ""
+    with db_session() as db:
+        row = db.execute(
+            "SELECT * FROM students WHERE google_sub = ? LIMIT 1", (google_sub,)
+        ).fetchone()
+        if row is not None:
+            db.execute(
+                """UPDATE students
+                   SET google_email = COALESCE(?, google_email),
+                       google_picture = COALESCE(?, google_picture),
+                       last_login = ?
+                   WHERE name = ?""",
+                (email or None, picture or None, timestamp(), row["name"]),
+            )
+            return row["name"]
+        base = name or email or "Google Student"
+        candidate = _unique_student_name(db, base)
+        now = timestamp()
+        db.execute(
+            """INSERT INTO students
+               (name, created_at, google_sub, google_email, google_picture, last_login)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (candidate, now, google_sub, email or None, picture or None, now),
+        )
+        return candidate
+
+
+def touch_student_last_login(name):
+    """Update the last_login timestamp for a student record."""
+    with db_session() as db:
+        db.execute(
+            "UPDATE students SET last_login = ? WHERE name = ?",
+            (timestamp(), name),
         )
 
 

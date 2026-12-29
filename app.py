@@ -80,12 +80,14 @@ import json
 import os
 import secrets
 import sys
+import time
 
 from flask import Flask, jsonify, render_template, request, session
 from werkzeug.exceptions import HTTPException
 
 import db
 import engine
+import google_auth
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -1144,6 +1146,97 @@ def get_learning_progress():
             return jsonify({"error": str(exc)}), 400
     progress = db.fetch_learning_progress(student, topic, approach) if student else []
     return jsonify({"topic": topic, "progress": progress})
+
+
+# ---------------------------------------------------------------------------
+# Google authentication (ID-token flow; session-based like the rest)
+# ---------------------------------------------------------------------------
+
+# Simple in-memory rate limit for the Google auth endpoint (per IP).
+_GOOGLE_AUTH_RATE_LIMIT = int(os.environ.get("COGNITARA_GOOGLE_AUTH_RATE_LIMIT", "10"))
+_GOOGLE_AUTH_RATE_WINDOW = float(os.environ.get("COGNITARA_GOOGLE_AUTH_RATE_WINDOW", "60"))
+_google_auth_attempts = {}
+
+
+def _google_auth_rate_limited():
+    key = request.remote_addr or "unknown"
+    now = time.monotonic()
+    window = _google_auth_attempts.setdefault(key, [])
+    window[:] = [ts for ts in window if now - ts < _GOOGLE_AUTH_RATE_WINDOW]
+    if len(window) >= _GOOGLE_AUTH_RATE_LIMIT:
+        return True
+    window.append(now)
+    return False
+
+
+@app.route("/api/auth/google", methods=["POST"])
+def auth_google():
+    """Verify a Google ID token and establish a secure session.
+
+    The token is verified server-side (signature, issuer, audience,
+    expiry, verified email). Only the verified Google subject (``sub``)
+    is used as the identity key. Frontend-supplied names/emails are
+    never trusted.
+    """
+    try:
+        data = _json_body()
+        _check_unknown_fields(data, {"id_token", CSRF_FIELD})
+    except engine.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    id_token = data.get("id_token")
+    if not isinstance(id_token, str) or not id_token.strip():
+        return jsonify({"error": "id_token must be a non-empty string."}), 400
+    if _google_auth_rate_limited():
+        return jsonify({"error": "Too many authentication attempts. Try again later."}), 429
+    try:
+        claims = google_auth.verify_google_id_token(id_token)
+    except google_auth.GoogleAuthConfigError as exc:
+        return jsonify({"error": str(exc)}), 503
+    except google_auth.GoogleAuthError:
+        return jsonify({"error": "Invalid Google ID token."}), 401
+    student_name = db.upsert_google_student(
+        claims["sub"], claims.get("email"), claims.get("name"), claims.get("picture")
+    )
+    db.touch_student_last_login(student_name)
+    # Establish a fresh session for the identity (session fixation
+    # prevention: previous session data is discarded and the CSRF token
+    # is rotated).
+    session.clear()
+    session["student"] = student_name
+    session[CSRF_SESSION_KEY] = secrets.token_hex(32)
+    return jsonify({
+        "authenticated": True,
+        "student": student_name,
+        "email": claims.get("email", ""),
+        "name": claims.get("name") or "",
+        "picture": claims.get("picture") or "",
+    })
+
+
+@app.route("/api/auth/me", methods=["GET"])
+def auth_me():
+    """Return the current session identity (Google sign-in aware).
+
+    Session-only: a request-supplied student value is never trusted.
+    """
+    session_student = engine.normalise_student(session.get("student", ""))
+    if not session_student:
+        return jsonify({"authenticated": False, "error": "Not authenticated."}), 401
+    info = db.fetch_student_by_name(session_student) or {}
+    return jsonify({
+        "authenticated": True,
+        "student": session_student,
+        "email": info.get("google_email") or "",
+        "name": info.get("name") or "",
+        "picture": info.get("google_picture") or "",
+    })
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def auth_logout():
+    """Invalidate the session (CSRF-protected like other state changes)."""
+    session.clear()
+    return jsonify({"authenticated": False, "logged_out": True})
 
 
 # ---------------------------------------------------------------------------
